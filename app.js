@@ -72,6 +72,10 @@
 
   function flushPending() {
     if (!room || room.isHost || !room.state) return;
+    const st = room.state;
+    if (st.order && st.order.includes(me.id) && (!room.word || room.word.deal !== st.deal)) {
+      publish({ type: "sync", id: me.id, secret: me.secret });
+    }
     const ack = (room.state.acks && room.state.acks[me.id]) || 0;
     pending = pending.filter((a) => a.nonce > ack);
     pending.forEach(publish);
@@ -120,7 +124,12 @@
         if (!room.isHost) return;
         let action;
         try { action = JSON.parse(text); } catch (e) { return; }
-        if (room.engine.handle(action, Date.now())) publishState();
+        if (!action || typeof action !== "object") return;
+        // Un joueur qui (re)vient doit recevoir l'état et son mot, même si le broker ne garde rien.
+        const resync = action.type === "sync" || action.type === "join";
+        if (resync && typeof action.id === "string" && room.engine.secret.keys[action.id] === action.secret) delete room.sentWords[action.id];
+        if (action.type === "sync") { publishState(); return; }
+        if (room.engine.handle(action, Date.now()) || resync) publishState();
         return;
       }
       if (topic === Net.topic(room.code, "state")) {
@@ -137,7 +146,13 @@
         render();
       }
     });
-    client.on("connect", () => { if (room) { room.online = true; flushPending(); render(); } });
+    client.on("connect", () => {
+      if (!room) return;
+      room.online = true;
+      if (!room.isHost) publish({ type: "sync", id: me.id, secret: me.secret });
+      flushPending();
+      render();
+    });
     client.on("offline", () => { if (room) { room.online = false; render(); } });
   }
 
@@ -195,8 +210,9 @@
     history.replaceState(null, "", "#" + code + (found.broker ? "." + found.broker : ""));
     lastNotice = found.state.notice ? found.state.notice.n : 0;
     attachClient(found.client);
-    found.client.subscribe([Net.topic(code, "state"), Net.topic(code, "w", me.secret)], { qos: 1 });
-    send("join", { name: me.name, avatar: me.avatar });
+    found.client.subscribe([Net.topic(code, "state"), Net.topic(code, "w", me.secret)], { qos: 1 }, () => {
+      send("join", { name: me.name, avatar: me.avatar });
+    });
     onState();
   }
 

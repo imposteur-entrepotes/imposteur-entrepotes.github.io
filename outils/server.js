@@ -1,5 +1,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const aedes = require('aedes')();
+// NO_RETAIN=1 imite un broker public qui ne garde pas les messages retenus.
+if (process.env.NO_RETAIN) aedes.authorizePublish = (client, packet, cb) => { packet.retain = false; cb(null); };
 const { WebSocketServer, createWebSocketStream } = require('ws');
 const root = path.join(__dirname, '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };

@@ -4,7 +4,7 @@ window.Net = (function () {
   const params = new URLSearchParams(location.search);
   const BROKERS = params.get("broker")
     ? [params.get("broker")]
-    : ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+    : ["wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
   const PREFIX = "ucv-fr-essai";
 
   function topic(code, ...rest) {
@@ -33,7 +33,8 @@ window.Net = (function () {
     throw new Error("Aucun serveur de jeu joignable. Vérifie ta connexion.");
   }
 
-  // Lit le dernier état publié d'une salle (message retenu par le broker).
+  // Lit l'état d'une salle : message retenu par le broker s'il le garde, sinon réponse de l'hôte
+  // à une demande de synchro (certains brokers publics ne conservent plus les messages retenus).
   function peekState(client, code, wait) {
     return new Promise((resolve) => {
       const t = topic(code, "state");
@@ -50,7 +51,9 @@ window.Net = (function () {
         try { finish(payload.length ? JSON.parse(payload.toString()) : null); } catch (e) { finish(null); }
       };
       client.on("message", onMsg);
-      client.subscribe(t, { qos: 1 });
+      client.subscribe(t, { qos: 1 }, () => {
+        client.publish(topic(code, "act"), JSON.stringify({ type: "sync" }), { qos: 1 });
+      });
       setTimeout(() => finish(null), wait);
     });
   }
@@ -60,7 +63,7 @@ window.Net = (function () {
     for (const i of order) {
       let client;
       try { client = await connect(BROKERS[i]); } catch (e) { continue; }
-      const state = await peekState(client, code, 2500);
+      const state = await peekState(client, code, 4000);
       if (state) return { client, broker: i, state };
       client.end(true);
     }
