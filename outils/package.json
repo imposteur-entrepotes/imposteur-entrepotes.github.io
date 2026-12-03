@@ -1,0 +1,11 @@
+{
+  "name": "undercover-outils",
+  "private": true,
+  "description": "Serveur local et tests du jeu Undercover",
+  "dependencies": {
+    "aedes": "^0.51.3",
+    "mqtt": "^5.17.0",
+    "playwright": "^1.63.0",
+    "ws": "^8.23.1"
+  }
+}

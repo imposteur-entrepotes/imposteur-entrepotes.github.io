@@ -1,0 +1,77 @@
+const assert = require('assert');
+globalThis.window = globalThis;
+require('../essai/words.js'); require('../essai/avatar.js'); const G = require('../essai/game.js');
+let now = 1000;
+const mk = (i) => ({ id: 'p' + i, secret: 's' + i, name: 'Joueur' + i, avatar: Avatar.random() });
+const act = (id, type, extra = {}) => ({ type, id, secret: 's' + id.slice(1), nonce: ++now, ...extra });
+const eng = new G.Engine(G.createRoom('ABCD', mk(0)), WORD_CATEGORIES);
+for (let i = 1; i < 5; i++) eng.handle({ type: 'join', ...mk(i), nonce: 1 }, now);
+for (let i = 1; i < 5; i++) eng.handle(act('p' + i, 'ready', { ready: true }), now);
+eng.handle(act('p0', 'settings', { settings: { rounds: 3, clueTime: 15 } }), now);
+assert.equal(eng.state.settings.clueRounds, 2);
+eng.handle(act('p0', 'start'), now);
+assert.equal(eng.state.phase, 'clues');
+function playClues() {
+  let guard = 0;
+  while (eng.state.phase === 'clues' && guard++ < 50) { const id = eng.state.order[eng.state.turn]; eng.handle(act(id, 'clue', { text: 'mot' }), now); }
+}
+// manche 1 : tout le monde vote l'undercover
+playClues();
+assert.equal(eng.state.clues.length, 10);
+assert.equal(eng.state.phase, 'vote');
+let roles = eng.secret.roles;
+const uc = Object.keys(roles).find((k) => roles[k] === 'undercover');
+const mw = Object.keys(roles).find((k) => roles[k] === 'mrwhite');
+for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === uc ? mw : uc }), now);
+assert.equal(eng.state.phase, 'reveal');
+const g = eng.state.outcome.gains;
+assert.equal(g[uc], 0); assert.equal(g[mw], 3);
+for (const id of Object.keys(roles)) if (roles[id] === 'civil') assert.equal(g[id], 2);
+assert.equal(eng.state.players.length, 5);
+// arrivée en cours de partie
+eng.handle({ type: 'join', ...mk(5), nonce: 1 }, now);
+assert.ok(!eng.state.order.includes('p5'));
+eng.handle(act('p0', 'next'), now);
+assert.equal(eng.state.round, 2); assert.ok(eng.state.order.includes('p5'));
+assert.notEqual(eng.secret.roles[eng.state.order[0]], 'mrwhite');
+// manche 2 : tout le monde vote Mr White, qui devine juste
+playClues();
+roles = eng.secret.roles;
+const mw2 = Object.keys(roles).find((k) => roles[k] === 'mrwhite');
+const other = eng.state.order.find((id) => id !== mw2);
+for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === mw2 ? other : mw2 }), now);
+assert.equal(eng.state.phase, 'guess');
+eng.handle(act(mw2, 'guess', { text: eng.secret.words.civil.toUpperCase() }), now);
+assert.equal(eng.state.phase, 'reveal');
+assert.equal(eng.state.outcome.gains[mw2], 3);
+eng.handle(act('p0', 'next'), now);
+// manche 3 : chrono expiré puis vote clos par l'hôte
+now += 16000; eng.tick(now);
+assert.equal(eng.state.clues[0].text, null);
+playClues();
+eng.handle(act(eng.state.order[0], 'vote', { target: eng.state.order[1] }), now);
+eng.handle(act('p0', 'closeVote'), now);
+assert.ok(['reveal', 'guess'].includes(eng.state.phase));
+if (eng.state.phase === 'guess') { now += 61000; eng.tick(now); }
+assert.equal(eng.state.phase, 'reveal');
+eng.handle(act('p0', 'next'), now);
+assert.equal(eng.state.phase, 'end');
+console.log('scores', eng.state.scores);
+eng.handle(act('p0', 'lobby'), now);
+assert.equal(eng.state.phase, 'lobby');
+// départ d'un joueur pendant son tour
+eng.handle(act('p0', 'start'), now);
+for (let i = 1; i < 6; i++) eng.handle(act('p' + i, 'ready', { ready: true }), now);
+eng.handle(act('p0', 'start'), now);
+assert.equal(eng.state.phase, 'clues');
+const cur = eng.state.order[eng.state.turn] === 'p0' ? eng.state.order[1] : eng.state.order[0];
+if (eng.state.order[eng.state.turn] === 'p0') eng.handle(act('p0', 'clue', { text: 'x' }), now);
+const before = eng.state.order[eng.state.turn];
+eng.handle(act(before, 'leave'), now);
+assert.ok(!eng.state.order.includes(before));
+playClues();
+assert.equal(eng.state.phase, 'vote');
+assert.ok(G.guessMatches('Pain au Chocolats', 'Pain au chocolat'));
+assert.ok(G.guessMatches('fondu', 'Fondue'));
+assert.ok(!G.guessMatches('the', 'Café'));
+console.log('OK');
