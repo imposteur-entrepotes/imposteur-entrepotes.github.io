@@ -39,6 +39,13 @@ eng.handle({ type: 'join', ...mk(5), nonce: 1 }, now);
 assert.ok(!eng.state.order.includes('p5'));
 eng.handle(act('p0', 'next'), now);
 assert.equal(eng.state.round, 2); assert.ok(eng.state.order.includes('p5'));
+// barème modifié en cours de partie
+eng.handle(act('p1', 'points', { points: { impostorHidden: 9 } }), now);
+assert.equal(G.pointsOf(eng.state.settings).impostorHidden, 3, 'seul l hote change le barème');
+eng.handle(act('p0', 'points', { points: { impostorHidden: 5, civilFound: 99 } }), now);
+assert.equal(G.pointsOf(eng.state.settings).civilFound, G.POINTS_MAX);
+eng.handle(act('p0', 'points', { points: { civilFound: 2 } }), now);
+assert.equal(G.pointsOf(eng.state.settings).impostorHidden, 5);
 // manche 2 : personne ne trouve, l'undercover marque
 playClues();
 roles = eng.secret.roles;
@@ -47,7 +54,7 @@ const civ2 = eng.state.order.filter((id) => roles[id] === 'civil');
 for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === civ2[0] ? civ2[1] : civ2[0] }), now);
 eng.handle(act('p0', 'closeVote'), now);
 assert.equal(eng.state.phase, 'reveal');
-assert.equal(eng.state.outcome.gains[uc2], 3);
+assert.equal(eng.state.outcome.gains[uc2], 5);
 eng.handle(act('p0', 'next'), now);
 // manche 3 : chrono expiré puis vote clos par l'hôte
 now += 16000; eng.tick(now);
@@ -65,10 +72,11 @@ assert.equal(eng.handle(act('p1', 'bestVote', { key: own.key }), now), true);
 assert.ok(!eng.state.best.voted.p1, 'son propre indice est refusé');
 const target = cands.find((c) => c.id === 'p2');
 const scoreP2 = eng.state.scores.p2;
+eng.handle(act('p0', 'points', { points: { bestWordVote: 2 } }), now);
 for (const id of ['p0', 'p1', 'p3']) eng.handle(act(id, 'bestVote', { key: target.key }), now);
 eng.handle(act('p0', 'finish'), now);
 assert.equal(eng.state.phase, 'end');
-assert.equal(eng.state.scores.p2, scoreP2 + 3);
+assert.equal(eng.state.scores.p2, scoreP2 + 6);
 assert.equal(eng.state.best.result.winners[0].text, target.text);
 assert.equal(eng.state.archive[0].bestWords[0].votes, 3);
 console.log('scores', eng.state.scores);
