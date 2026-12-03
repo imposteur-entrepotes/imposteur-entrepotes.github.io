@@ -374,3 +374,5 @@ details[open] summary::after { content: "–"; }
 .pause-banner .btn.small { box-shadow: 0 3px 0 var(--red); }
 .best-word { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
 .best-word strong { font-size: 22px; line-height: 1.2; word-break: break-word; }
+.points-row { padding: 6px 0; }
+.points-row .small { color: var(--ink); font-size: 15px; }

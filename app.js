@@ -303,8 +303,8 @@
             <p>Tout le monde reçoit le même mot secret, sauf les <strong>undercovers</strong> qui ont un mot proche. Personne ne sait dans quel camp il est.</p>
             <p>Chacun son tour, donne un indice sur ton mot. Pas trop précis, sinon les imposteurs devinent ; pas trop vague, sinon on te soupçonne.</p>
             <p>Après les indices, tout le monde vote. Pas de chrono : c'est l'hôte qui clôt le vote. Ensuite, on révèle les rôles et on passe à une nouvelle paire de mots : personne n'est éliminé.</p>
-            <p><strong>Les points :</strong> un civil qui vote pour un imposteur marque 2 points. Un undercover que le groupe ne désigne pas marque 3 points.</p>
-            <p>À la fin, chacun vote pour le meilleur indice de la partie, hors des siens : chaque vote reçu rapporte 1 point. Puis le classement final tombe.</p>
+            <p><strong>Les points</strong>, par défaut : un civil qui vote pour un undercover marque 2 points. Un undercover que le groupe ne désigne pas marque 3 points. L'hôte peut changer ce barème.</p>
+            <p>À la fin, chacun vote pour le meilleur indice de la partie, hors des siens : chaque vote reçu rapporte des points à son auteur. Puis le classement final tombe.</p>
           </div>
         </details>
       </div>`;
@@ -420,8 +420,32 @@
           </div>
           <div class="chips">${cats}</div>
         </div>
-        <p class="small" style="margin:6px 0 0">Le vote n'a pas de chrono, l'hôte le clôt. Points : civil qui vote juste +${Game.POINTS.civilFound}, undercover non désigné +${Game.POINTS.impostorHidden}.</p>
+        <div class="setting">
+          <div class="setting-head"><div><strong>Barème</strong><div class="small">Modifiable aussi en pleine partie, depuis le menu de l'hôte.</div></div></div>
+          ${pointsEditor(st, host)}
+        </div>
+        <p class="small" style="margin:6px 0 0">Le vote n'a pas de chrono, l'hôte le clôt.</p>
       </div>`;
+  }
+
+  const POINT_LABELS = {
+    civilFound: "Civil qui vote un undercover",
+    impostorHidden: "Undercover non désigné",
+    bestWordVote: "Par vote reçu au mot de la partie"
+  };
+
+  function pointsEditor(st, editable) {
+    const pts = Game.pointsOf(st.settings);
+    return Object.keys(POINT_LABELS).map((key) => `
+      <div class="setting-head only points-row">
+        <div class="small">${POINT_LABELS[key]}</div>
+        ${editable ? `<div class="stepper"><button data-pts="${key}" data-d="-1" ${pts[key] <= 0 ? "disabled" : ""} aria-label="Un point de moins">−</button><span>${pts[key]}</span><button data-pts="${key}" data-d="1" ${pts[key] >= Game.POINTS_MAX ? "disabled" : ""} aria-label="Un point de plus">+</button></div>` : `<strong>${pts[key]}</strong>`}
+      </div>`).join("");
+  }
+
+  function changePoints(t) {
+    const pts = Game.pointsOf(room.state.settings);
+    send("points", { points: { [t.dataset.pts]: pts[t.dataset.pts] + Number(t.dataset.d) } });
   }
 
   // ----- En jeu -----
@@ -628,7 +652,7 @@
     return `
       <div class="topbar"><div><div class="round">Fin de partie</div><div class="theme">${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</div></div>${hostMenuButton()}</div>
       <h2>Le mot de la partie</h2>
-      <p class="sub">${myBest ? "Vote enregistré. Tu peux changer d'avis jusqu'au classement." : "Choisis le meilleur indice de la partie. Pas les tiens : chaque vote reçu rapporte 1 point à son auteur."}</p>
+      <p class="sub">${myBest ? "Vote enregistré. Tu peux changer d'avis jusqu'au classement." : `Choisis le meilleur indice de la partie. Pas les tiens : chaque vote reçu rapporte ${Game.pointsOf(st.settings).bestWordVote} point${Game.pointsOf(st.settings).bestWordVote > 1 ? "s" : ""} à son auteur.`}</p>
       <div class="card">${rounds}</div>
       ${scoreboard(st, null)}
       <div class="dock"><div class="dock-inner">${dock}</div></div>`;
@@ -799,6 +823,9 @@
           ${speaker && speaker.id !== me.id ? `<button class="btn block" data-host="skip">Passer le tour de ${esc(speaker.name)}</button>` : ""}
         </div>
         ${redoBlock}
+        <h3 class="mt">Barème</h3>
+        <p class="small">S'applique aux prochains décomptes.</p>
+        ${pointsEditor(st, true)}
         <h3 class="mt">Arrêter</h3>
         <div class="stack">
           ${st.phase !== "best" ? `<button class="btn block" data-host="finish">Terminer la partie maintenant</button>` : ""}
@@ -881,8 +908,9 @@
 
   $sheet.addEventListener("input", (e) => { if (e.target.id === "name-input" && draft) draft.name = e.target.value; });
   $sheet.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-opt],[data-sheet],[data-host]");
+    const t = e.target.closest("[data-opt],[data-sheet],[data-host],[data-pts]");
     if (!t) return;
+    if (t.dataset.pts) { if (!t.disabled) changePoints(t); return; }
     if (t.dataset.host) return hostAction(t);
     if (t.dataset.sheet === "backdrop" && e.target !== t) return;
     if (t.dataset.sheet === "backdrop" && $sheet.querySelector("[data-profile]") && !me.name) return;
@@ -947,6 +975,7 @@
       return send("finish");
     }
     if (act === "replay") return send("lobby");
+    if (t.dataset.pts) return changePoints(t);
     if (t.dataset.under) return changeSettings({ undercovers: st.settings.undercovers + Number(t.dataset.under) });
     if (t.dataset.time) return changeSettings({ clueTime: Number(t.dataset.time) });
     if (t.dataset.passes) return changeSettings({ clueRounds: Number(t.dataset.passes) });

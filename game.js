@@ -7,6 +7,12 @@
   const CLUE_MAX = 40;
   const OFFLINE_AFTER = 30000;
   const POINTS = { civilFound: 2, impostorHidden: 3, bestWordVote: 1 };
+  const POINTS_MAX = 10;
+
+  // Barème choisi par l'hôte ; les salles plus anciennes n'en ont pas.
+  function pointsOf(settings) {
+    return { ...POINTS, ...(settings && settings.points) };
+  }
   const ROUND_CHOICES = [3, 5, 8, 10, 15];
   const MAX_ARCHIVE = 12;
 
@@ -167,6 +173,9 @@
         case "settings":
           if (!isHost || st.phase !== "lobby") return false;
           return this.updateSettings(action.settings);
+        case "points":
+          if (!isHost) return false;
+          return this.updatePoints(action.points);
         case "kick":
           if (!isHost || action.target === st.hostId) return false;
           return this.removePlayer(action.target, now);
@@ -226,6 +235,17 @@
       if ([0, 15, 20, 30, 45, 60, 90, 120].includes(input.clueTime)) s.clueTime = input.clueTime;
       if (Number.isInteger(input.clueRounds)) s.clueRounds = Math.max(1, Math.min(4, input.clueRounds));
       if (ROUND_CHOICES.includes(input.rounds)) s.rounds = input.rounds;
+      return true;
+    }
+
+    // Modifiable en pleine partie : s'applique aux prochains décomptes.
+    updatePoints(input) {
+      if (!input || typeof input !== "object") return false;
+      const pts = pointsOf(this.state.settings);
+      for (const key of Object.keys(POINTS)) {
+        if (Number.isInteger(input[key])) pts[key] = Math.max(0, Math.min(POINTS_MAX, input[key]));
+      }
+      this.state.settings.points = pts;
       return true;
     }
 
@@ -459,15 +479,16 @@
       const st = this.state;
       const roles = this.secret.roles;
       const out = st.outcome;
+      const points = pointsOf(st.settings);
       const gains = {};
       for (const id of st.order) {
         let pts = 0;
         const role = roles[id];
         if (role === "civil") {
           const target = out.votes[id];
-          if (target && roles[target] !== "civil") pts += POINTS.civilFound;
+          if (target && roles[target] !== "civil") pts += points.civilFound;
         } else if (!out.designated.includes(id)) {
-          pts += POINTS.impostorHidden;
+          pts += points.impostorHidden;
         }
         gains[id] = pts;
         st.scores[id] = (st.scores[id] || 0) + pts;
@@ -537,7 +558,7 @@
       for (const c of cands) {
         const n = tally[c.key] || 0;
         if (!n) continue;
-        gains[c.id] = (gains[c.id] || 0) + n * POINTS.bestWordVote;
+        gains[c.id] = (gains[c.id] || 0) + n * pointsOf(st.settings).bestWordVote;
       }
       for (const [id, pts] of Object.entries(gains)) st.scores[id] = (st.scores[id] || 0) + pts;
       const top = Math.max(0, ...Object.values(tally));
@@ -599,7 +620,7 @@
     }
   }
 
-  const api = { Engine, createRoom, setupProblem, maxUndercovers, POINTS, ROUND_CHOICES, MIN_PLAYERS, MAX_PLAYERS, CLUE_MAX };
+  const api = { Engine, createRoom, setupProblem, maxUndercovers, POINTS, POINTS_MAX, pointsOf, ROUND_CHOICES, MIN_PLAYERS, MAX_PLAYERS, CLUE_MAX };
   if (typeof module !== "undefined") module.exports = api;
   root.Game = api;
 })(typeof window !== "undefined" ? window : globalThis);
