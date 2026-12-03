@@ -49,22 +49,17 @@ const BASE = 'http://localhost:8080/essai/?broker=ws://localhost:8080/mqtt';
   await host.waitForSelector('.vote-grid');
   console.log('clues shown', await host.evaluate(() => document.querySelectorAll('.clue').length));
   const words = Object.values(roles);
-  const civilWord = words.find((w) => w !== 'Mr White' && words.filter((x) => x === w).length > 1);
-  const mwIdx = words.indexOf('Mr White');
-  const mwName = names[mwIdx];
+  const ucWord = words.find((w) => words.filter((x) => x === w).length === 1);
+  const ucName = names[words.indexOf(ucWord)];
   for (const p of pages) {
-    const target = p.locator('.vote-card:not([disabled])', { hasText: mwName });
+    const target = p.locator('.vote-card:not([disabled])', { hasText: ucName });
     if (await target.count()) await target.first().click();
     else await p.locator('.vote-card:not([disabled])').first().click();
   }
   await host.waitForFunction(() => document.querySelector('.dock .hint')?.textContent.includes('Tout le monde a voté'));
   await host.click('[data-act=closevote]');
-  const mw = pages[mwIdx];
-  await mw.waitForSelector('#guess-input');
-  await mw.fill('#guess-input', civilWord.toLowerCase());
-  await mw.click('form[data-form=guess] button');
   await host.waitForSelector('.gain');
-  console.log('reveal:', await host.textContent('.reveal h2'), '| guess line', await host.textContent('.reveal p.sub + p.sub').catch(() => '?'));
+  console.log('reveal:', await host.textContent('.reveal h2'));
   await host.click('[data-act=finish]'); await host.click('[data-act=finish]');
   await host.waitForSelector('[data-act=closebest]');
   await host.click('[data-act=closebest]'); await host.click('[data-act=closebest]');

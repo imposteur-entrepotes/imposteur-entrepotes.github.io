@@ -20,9 +20,10 @@ playClues();
 assert.equal(eng.state.clues.length, 10);
 assert.equal(eng.state.phase, 'vote');
 let roles = eng.secret.roles;
+assert.ok(!Object.values(roles).includes('mrwhite'));
 const uc = Object.keys(roles).find((k) => roles[k] === 'undercover');
-const mw = Object.keys(roles).find((k) => roles[k] === 'mrwhite');
-for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === uc ? mw : uc }), now);
+const civ = Object.keys(roles).find((k) => roles[k] === 'civil');
+for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === uc ? civ : uc }), now);
 assert.equal(eng.state.phase, 'vote', 'le vote ne se clôt pas tout seul');
 eng.handle(act('p1', 'closeVote'), now);
 assert.equal(eng.state.phase, 'vote', 'seul l hote clôt');
@@ -30,7 +31,7 @@ eng.handle(act('p0', 'closeVote'), now);
 assert.equal(eng.state.phase, 'reveal');
 assert.equal(eng.state.history[0].clues.length, 10);
 const g = eng.state.outcome.gains;
-assert.equal(g[uc], 0); assert.equal(g[mw], 3);
+assert.equal(g[uc], 0);
 for (const id of Object.keys(roles)) if (roles[id] === 'civil') assert.equal(g[id], 2);
 assert.equal(eng.state.players.length, 5);
 // arrivée en cours de partie
@@ -38,18 +39,15 @@ eng.handle({ type: 'join', ...mk(5), nonce: 1 }, now);
 assert.ok(!eng.state.order.includes('p5'));
 eng.handle(act('p0', 'next'), now);
 assert.equal(eng.state.round, 2); assert.ok(eng.state.order.includes('p5'));
-assert.notEqual(eng.secret.roles[eng.state.order[0]], 'mrwhite');
-// manche 2 : tout le monde vote Mr White, qui devine juste
+// manche 2 : personne ne trouve, l'undercover marque
 playClues();
 roles = eng.secret.roles;
-const mw2 = Object.keys(roles).find((k) => roles[k] === 'mrwhite');
-const other = eng.state.order.find((id) => id !== mw2);
-for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === mw2 ? other : mw2 }), now);
+const uc2 = Object.keys(roles).find((k) => roles[k] === 'undercover');
+const civ2 = eng.state.order.filter((id) => roles[id] === 'civil');
+for (const id of eng.state.order) eng.handle(act(id, 'vote', { target: id === civ2[0] ? civ2[1] : civ2[0] }), now);
 eng.handle(act('p0', 'closeVote'), now);
-assert.equal(eng.state.phase, 'guess');
-eng.handle(act(mw2, 'guess', { text: eng.secret.words.civil.toUpperCase() }), now);
 assert.equal(eng.state.phase, 'reveal');
-assert.equal(eng.state.outcome.gains[mw2], 3);
+assert.equal(eng.state.outcome.gains[uc2], 3);
 eng.handle(act('p0', 'next'), now);
 // manche 3 : chrono expiré puis vote clos par l'hôte
 now += 16000; eng.tick(now);
@@ -57,8 +55,6 @@ assert.equal(eng.state.clues[0].text, null);
 playClues();
 eng.handle(act(eng.state.order[0], 'vote', { target: eng.state.order[1] }), now);
 eng.handle(act('p0', 'closeVote'), now);
-assert.ok(['reveal', 'guess'].includes(eng.state.phase));
-if (eng.state.phase === 'guess') { now += 61000; eng.tick(now); }
 assert.equal(eng.state.phase, 'reveal');
 eng.handle(act('p0', 'next'), now);
 assert.equal(eng.state.phase, 'best');
@@ -119,7 +115,5 @@ const seenCats = [];
 for (let i = 0; i < 9; i++) { eng.secret.catQueue = i ? eng.secret.catQueue : []; seenCats.push(eng.pickPair().category); }
 for (let i = 0; i < 9; i += 3) assert.equal(new Set(seenCats.slice(i, i + 3)).size, 3, seenCats.join(','));
 for (let i = 1; i < 9; i++) assert.notEqual(seenCats[i], seenCats[i - 1]);
-assert.ok(G.guessMatches('Pain au Chocolats', 'Pain au chocolat'));
-assert.ok(G.guessMatches('fondu', 'Fondue'));
-assert.ok(!G.guessMatches('the', 'Café'));
+assert.equal(G.maxUndercovers(3), 1); assert.equal(G.maxUndercovers(5), 2); assert.equal(G.maxUndercovers(8), 3);
 console.log('OK');
