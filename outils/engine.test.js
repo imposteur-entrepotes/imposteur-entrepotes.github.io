@@ -13,7 +13,7 @@ eng.handle(act('p0', 'start'), now);
 assert.equal(eng.state.phase, 'clues');
 function playClues() {
   let guard = 0;
-  while (eng.state.phase === 'clues' && guard++ < 50) { const id = eng.state.order[eng.state.turn]; eng.handle(act(id, 'clue', { text: 'mot' }), now); }
+  while (eng.state.phase === 'clues' && guard++ < 50) { const id = eng.speaker(); eng.handle(act(id, 'clue', { text: 'mot' + guard }), now); }
 }
 // manche 1 : tout le monde vote l'undercover
 playClues();
@@ -61,7 +61,20 @@ assert.ok(['reveal', 'guess'].includes(eng.state.phase));
 if (eng.state.phase === 'guess') { now += 61000; eng.tick(now); }
 assert.equal(eng.state.phase, 'reveal');
 eng.handle(act('p0', 'next'), now);
+assert.equal(eng.state.phase, 'best');
+// vote du mot de la partie : pas pour ses propres indices
+const cands = eng.bestCandidates();
+const own = cands.find((c) => c.id === 'p1');
+assert.equal(eng.handle(act('p1', 'bestVote', { key: own.key }), now), true);
+assert.ok(!eng.state.best.voted.p1, 'son propre indice est refusé');
+const target = cands.find((c) => c.id === 'p2');
+const scoreP2 = eng.state.scores.p2;
+for (const id of ['p0', 'p1', 'p3']) eng.handle(act(id, 'bestVote', { key: target.key }), now);
+eng.handle(act('p0', 'finish'), now);
 assert.equal(eng.state.phase, 'end');
+assert.equal(eng.state.scores.p2, scoreP2 + 3);
+assert.equal(eng.state.best.result.winners[0].text, target.text);
+assert.equal(eng.state.archive[0].bestWords[0].votes, 3);
 console.log('scores', eng.state.scores);
 eng.handle(act('p0', 'lobby'), now);
 assert.equal(eng.state.phase, 'lobby');
@@ -77,6 +90,35 @@ eng.handle(act(before, 'leave'), now);
 assert.ok(!eng.state.order.includes(before));
 playClues();
 assert.equal(eng.state.phase, 'vote');
+// faire rejouer pendant le vote, puis pause du chrono
+eng.handle(act('p0', 'vote', { target: eng.state.order.find((id) => id !== 'p0') }), now);
+const redoId = eng.state.order[1];
+const cluesBefore = eng.state.clues.length;
+eng.handle(act('p0', 'redo', { target: redoId }), now);
+assert.equal(eng.state.phase, 'clues');
+assert.equal(eng.speaker(), redoId);
+assert.equal(eng.state.clues.length, cluesBefore - 1);
+eng.handle(act('p0', 'pause', { paused: true }), now);
+assert.equal(eng.handle(act(redoId, 'clue', { text: 'refait' }), now), true);
+assert.equal(eng.state.phase, 'clues', 'pas d indice en pause');
+now += 60000; eng.tick(now);
+assert.equal(eng.state.phase, 'clues', 'le chrono est figé');
+eng.handle(act('p0', 'pause', { paused: false }), now);
+eng.handle(act(redoId, 'clue', { text: 'refait' }), now);
+assert.equal(eng.state.phase, 'vote');
+assert.equal(eng.state.clues.length, cluesBefore);
+assert.deepEqual(eng.state.voted, {}, 'votes remis à zéro');
+// annulation : retour au salon, rien dans l archive
+const archived = eng.state.archive.length;
+eng.handle(act('p0', 'cancel'), now);
+assert.equal(eng.state.phase, 'lobby');
+assert.equal(eng.state.archive.length, archived);
+// les thèmes tournent sans se répéter
+eng.handle(act('p0', 'settings', { settings: { categories: ['gaming', 'nature', 'bouffe'] } }), now);
+const seenCats = [];
+for (let i = 0; i < 9; i++) { eng.secret.catQueue = i ? eng.secret.catQueue : []; seenCats.push(eng.pickPair().category); }
+for (let i = 0; i < 9; i += 3) assert.equal(new Set(seenCats.slice(i, i + 3)).size, 3, seenCats.join(','));
+for (let i = 1; i < 9; i++) assert.notEqual(seenCats[i], seenCats[i - 1]);
 assert.ok(G.guessMatches('Pain au Chocolats', 'Pain au chocolat'));
 assert.ok(G.guessMatches('fondu', 'Fondue'));
 assert.ok(!G.guessMatches('the', 'Café'));

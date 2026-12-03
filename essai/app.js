@@ -112,9 +112,13 @@
       if (lastNotice) toast(st.notice.text);
       lastNotice = st.notice.n;
     }
-    if (st && st.turnLeft != null) room.deadline = Date.now() + st.turnLeft;
+    if (st && st.turnLeft != null && !st.paused) room.deadline = Date.now() + st.turnLeft;
     else if (room) room.deadline = null;
     render();
+    if ($sheet.querySelector("[data-hostpanel]")) {
+      if (room.isHost && st.phase !== "lobby" && st.phase !== "end") openHostPanel();
+      else closeSheet();
+    }
   }
 
   function attachClient(client) {
@@ -299,7 +303,8 @@
             <p>Tout le monde reçoit le même mot secret, sauf les <strong>undercovers</strong> qui ont un mot proche, et <strong>Mr White</strong> qui n'a rien du tout et doit improviser.</p>
             <p>Chacun son tour, donne un indice sur ton mot. Pas trop précis, sinon les imposteurs devinent ; pas trop vague, sinon on te soupçonne.</p>
             <p>Après les indices, tout le monde vote. Pas de chrono : c'est l'hôte qui clôt le vote. Ensuite, on révèle les rôles et on passe à une nouvelle paire de mots : personne n'est éliminé.</p>
-            <p><strong>Les points :</strong> un civil qui vote pour un imposteur marque 2 points. Un imposteur que le groupe ne désigne pas marque 3 points. Mr White désigné peut encore marquer 3 points s'il devine le mot des civils. Le meilleur score à la dernière manche gagne.</p>
+            <p><strong>Les points :</strong> un civil qui vote pour un imposteur marque 2 points. Un imposteur que le groupe ne désigne pas marque 3 points. Mr White désigné peut encore marquer 3 points s'il devine le mot des civils.</p>
+            <p>À la fin, chacun vote pour le meilleur indice de la partie, hors des siens : chaque vote reçu rapporte 1 point. Puis le classement final tombe.</p>
           </div>
         </details>
       </div>`;
@@ -327,8 +332,10 @@
         : `<h2>Partie en cours</h2><p class="sub">Connexion à la salle ${esc(room.code)}. Tu joueras dès la prochaine manche.</p>`;
       return `${offline}<div class="card">${why}<button class="btn block" data-act="leave">Quitter</button></div>`;
     }
-    const view = { lobby: lobbyView, clues: cluesView, vote: voteView, reveal: revealView, guess: guessView, end: endView }[st.phase];
-    return offline + (view ? view(st, mine) : "");
+    const view = { lobby: lobbyView, clues: cluesView, vote: voteView, reveal: revealView, guess: guessView, best: bestView, end: endView }[st.phase];
+    const paused = st.paused && st.phase !== "lobby" && st.phase !== "end"
+      ? `<div class="banner dark pause-banner"><strong>Partie en pause</strong>${room.isHost ? `<button class="btn small" data-act="resume">Reprendre</button>` : `<span>L'hôte relance quand tout le monde est prêt.</span>`}</div>` : "";
+    return offline + paused + (view ? view(st, mine) : "");
   }
 
   // ----- Salon -----
@@ -440,9 +447,13 @@
     return `
       <div class="topbar">
         <div><div class="round">Manche ${st.round} sur ${st.settings.rounds}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div>
-        ${chip}
+        <div class="row topbar-actions">${chip}${hostMenuButton()}</div>
       </div>
       ${playing ? "" : `<div class="banner">Tu joueras à partir de la prochaine manche. En attendant, regarde les autres.</div>`}`;
+  }
+
+  function hostMenuButton() {
+    return room.isHost ? `<button class="btn small" data-act="hostmenu" aria-label="Menu de l'hôte">Menu</button>` : "";
   }
 
   function clueChips(st, id) {
@@ -454,17 +465,18 @@
   }
 
   function cluesView(st) {
-    const currentId = st.order[st.turn];
+    const currentId = st.replay ? st.replay.id : st.order[st.turn];
     const current = st.players.find((p) => p.id === currentId);
-    const myTurn = currentId === me.id;
+    const myTurn = currentId === me.id && !st.paused;
     const timed = st.settings.clueTime > 0;
+    const label = st.replay ? "Refait son indice" : st.settings.clueRounds > 1 ? `Indice ${st.sub} sur ${st.settings.clueRounds}` : "Au tour de";
     const head = current ? `
       <div class="card">
         <div class="speaker">
           ${avatar(current.avatar, "md")}
           <div class="grow">
-            <div class="small">${st.settings.clueRounds > 1 ? `Indice ${st.sub} sur ${st.settings.clueRounds}` : "Au tour de"}</div>
-            <div class="who">${myTurn ? "À toi de jouer" : esc(current.name)}</div>
+            <div class="small">${label}</div>
+            <div class="who">${currentId === me.id ? "À toi de jouer" : esc(current.name)}</div>
           </div>
           ${timed ? `<div class="secs" id="secs"></div>` : ""}
         </div>
@@ -474,7 +486,7 @@
             <input id="clue-input" class="field" maxlength="${Game.CLUE_MAX}" autocomplete="off" placeholder="${room.word && room.word.mrWhite ? "Bluffe : un indice crédible" : "Ton indice, en un ou deux mots"}" enterkeyhint="send">
             <button class="btn primary block" type="submit">Envoyer mon indice</button>
           </form>` : ""}
-        ${room.isHost && !myTurn ? `<button class="link muted mt" data-act="skip">Passer son tour</button>` : ""}
+        ${room.isHost && currentId !== me.id && !st.paused ? `<button class="link muted mt" data-act="skip">Passer son tour</button>` : ""}
       </div>` : "";
 
     const rows = st.order.map((id, i) => {
@@ -494,7 +506,7 @@
   function voteView(st) {
     const voters = st.order.map((id) => st.players.find((p) => p.id === id)).filter(Boolean);
     const votedCount = voters.filter((p) => st.voted[p.id]).length;
-    const canVote = st.order.includes(me.id);
+    const canVote = st.order.includes(me.id) && !st.paused;
     const myVote = room.myVote && room.myVote.deal === st.deal ? room.myVote.target : null;
     const cards = voters.map((p) => {
       const self = p.id === me.id;
@@ -506,10 +518,10 @@
     }).join("");
     const faces = voters.map((p) => `<div title="${esc(p.name)}" class="${st.voted[p.id] ? "" : "pending"}">${avatar(p.avatar, "sm")}</div>`).join("");
     const allVoted = votedCount === voters.length;
-    const hint = !canVote ? "Les joueurs de la manche votent." : myVote ? "Vote enregistré. Tu peux changer d'avis tant que l'hôte n'a pas clos le vote." : "Touche le joueur que tu soupçonnes.";
+    const hint = st.paused ? "Vote en pause." : !canVote ? "Les joueurs de la manche votent." : myVote ? "Vote enregistré. Tu peux changer d'avis tant que l'hôte n'a pas clos le vote." : "Touche le joueur que tu soupçonnes.";
     const missing = voters.length - votedCount;
     const dock = room.isHost
-      ? `<button class="btn ${allVoted ? "primary" : ui.voteConfirm ? "dark" : ""} block" data-act="closevote">${allVoted ? "Clore le vote" : ui.voteConfirm ? `Confirmer : clore sans ${missing === 1 ? "1 vote" : missing + " votes"}` : "Clore le vote"}</button>
+      ? `<button class="btn ${allVoted ? "primary" : ui.voteConfirm ? "dark" : ""} block" data-act="closevote" ${st.paused ? "disabled" : ""}>${allVoted ? "Clore le vote" : ui.voteConfirm ? `Confirmer : clore sans ${missing === 1 ? "1 vote" : missing + " votes"}` : "Clore le vote"}</button>
          <div class="hint">${allVoted ? "Tout le monde a voté." : ui.voteConfirm ? `${missing === 1 ? "1 joueur n'a" : missing + " joueurs n'ont"} pas voté. Touche encore pour clore quand même.` : `${votedCount} / ${voters.length} ont voté.`}</div>`
       : `<div class="hint">${allVoted ? "Tout le monde a voté, l'hôte va clore le vote" : "Le vote reste ouvert jusqu'à ce que l'hôte le close"}<span class="dots"></span></div>`;
     return `${topbar(st)}
@@ -528,7 +540,7 @@
 
   function guessView(st) {
     const mw = st.players.find((p) => p.id === st.guess.id);
-    const mine = st.guess.id === me.id;
+    const mine = st.guess.id === me.id && !st.paused;
     return `${topbar(st)}
       <div class="card reveal">
         ${avatar(mw.avatar, "lg")}
@@ -573,11 +585,11 @@
     }).join("");
     const last = st.round >= st.settings.rounds;
     const action = room.isHost
-      ? `<button class="btn primary block" data-act="next">${last ? "Voir le classement final" : "Manche suivante"}</button>
+      ? `<button class="btn primary block" data-act="next" ${st.paused ? "disabled" : ""}>${last ? "Voter pour le mot de la partie" : "Manche suivante"}</button>
          ${last ? "" : `<div class="hint"><button class="link muted" data-act="finish">${ui.finishConfirm ? "Confirmer : terminer maintenant" : "Terminer la partie ici"}</button></div>`}`
       : `<div class="hint">L'hôte lance la ${last ? "fin de partie" : "manche suivante"}<span class="dots"></span></div>`;
     return `
-      <div class="topbar"><div><div class="round">Manche ${st.round} sur ${st.settings.rounds}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div></div>
+      <div class="topbar"><div><div class="round">Manche ${st.round} sur ${st.settings.rounds}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div>${hostMenuButton()}</div>
       <div class="card reveal">
         <h2>${headline}</h2>
         <p class="sub">${who}</p>
@@ -615,6 +627,46 @@
     return `<div class="card flat"><h3>Classement</h3><ul class="players scores">${rows}</ul></div>`;
   }
 
+  function bestCandidates(st) {
+    const list = [];
+    (st.history || []).forEach((r, ri) => (r.clues || []).forEach((c, ci) => {
+      if (c.text != null) list.push({ key: ri + "." + ci, id: c.id, text: c.text });
+    }));
+    return list;
+  }
+
+  function bestView(st) {
+    const cands = bestCandidates(st);
+    const myBest = room.myBest && room.myBest.game === st.startedAt ? room.myBest.key : null;
+    const rounds = (st.history || []).map((r, ri) => {
+      const chips = cands.filter((c) => c.key.split(".")[0] === String(ri)).map((c) => {
+        const own = c.id === me.id;
+        return `<button class="chip" data-best="${c.key}" aria-pressed="${myBest === c.key}" ${own || st.paused ? "disabled" : ""}>${esc(c.text)}${own ? ` <span class="count">toi</span>` : ""}</button>`;
+      }).join("");
+      return chips ? `<div class="setting"><div class="small">Manche ${r.round} · ${esc(r.category || "")} · ${esc(r.words ? r.words.civil + " / " + r.words.undercover : "")}</div><div class="chips mt">${chips}</div></div>` : "";
+    }).join("");
+    const voted = st.players.filter((p) => st.best.voted[p.id]).length;
+    const missing = st.players.length - voted;
+    const allVoted = missing === 0;
+    const dock = room.isHost
+      ? `<button class="btn ${allVoted ? "primary" : ui.voteConfirm ? "dark" : ""} block" data-act="closebest" ${st.paused ? "disabled" : ""}>${!allVoted && ui.voteConfirm ? `Confirmer : terminer sans ${missing === 1 ? "1 vote" : missing + " votes"}` : "Voir le classement final"}</button>
+         <div class="hint">${allVoted ? "Tout le monde a voté." : ui.voteConfirm ? `${missing === 1 ? "1 joueur n'a" : missing + " joueurs n'ont"} pas voté. Touche encore pour terminer quand même.` : `${voted} / ${st.players.length} ont voté.`}</div>`
+      : `<div class="hint">${voted} / ${st.players.length} ont voté, l'hôte affiche ensuite le classement<span class="dots"></span></div>`;
+    return `
+      <div class="topbar"><div><div class="round">Fin de partie</div><div class="theme">${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</div></div>${hostMenuButton()}</div>
+      <h2>Le mot de la partie</h2>
+      <p class="sub">${myBest ? "Vote enregistré. Tu peux changer d'avis jusqu'au classement." : "Choisis le meilleur indice de la partie. Pas les tiens : chaque vote reçu rapporte 1 point à son auteur."}</p>
+      <div class="card">${rounds}</div>
+      ${scoreboard(st, null)}
+      <div class="dock"><div class="dock-inner">${dock}</div></div>`;
+  }
+
+  function bestWordCard(winners, nameFor) {
+    if (!winners || !winners.length) return "";
+    const rows = winners.map((w) => `<div class="best-word"><strong>« ${esc(w.text)} »</strong><span class="small">${esc(nameFor(w.id))}, manche ${w.round} · ${w.votes} vote${w.votes > 1 ? "s" : ""}</span></div>`).join("");
+    return `<div class="card"><h3>Mot de la partie</h3>${rows}</div>`;
+  }
+
   function endView(st) {
     const list = ranking(st);
     const best = list.length ? list[0].score : 0;
@@ -632,7 +684,8 @@
     return `
       <div class="card winner"><h2>${title}</h2><p>${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</p></div>
       <div class="podium">${podium}</div>
-      ${scoreboard(st, null)}
+      ${bestWordCard(st.best && st.best.result && st.best.result.winners, (id) => nameOf(st, id))}
+      ${scoreboard(st, st.best && st.best.result ? st.best.result.gains : null)}
       <button class="btn block" data-act="history">Revoir la partie : mots, rôles et votes</button>
       <div class="dock"><div class="dock-inner">${action}</div></div>`;
   }
@@ -641,12 +694,14 @@
   function updateTimer() {
     const bar = document.querySelector("#timer > i");
     const secs = document.getElementById("secs");
-    if (!room || !room.deadline || !room.state || room.state.turnLeft == null) {
+    const st = room && room.state;
+    const frozen = st && st.paused && st.turnLeft != null;
+    if (!st || (!room.deadline && !frozen) || st.turnLeft == null) {
       if (secs) secs.textContent = "";
       return;
     }
-    const total = room.state.phase === "guess" ? Game.GUESS_TIME : room.state.settings.clueTime * 1000;
-    const left = Math.max(0, room.deadline - Date.now());
+    const total = st.phase === "guess" ? Game.GUESS_TIME : st.settings.clueTime * 1000;
+    const left = frozen ? st.turnLeft : Math.max(0, room.deadline - Date.now());
     if (bar) {
       bar.style.transform = `scaleX(${total ? left / total : 0})`;
       bar.parentElement.classList.toggle("low", left < 5000);
@@ -721,9 +776,11 @@
     const names = g.names || {};
     const ranking = Object.entries(g.scores || {}).sort((a, b) => b[1] - a[1]);
     const podium = ranking.map(([id, pts], i) => `<span class="chip-static${i === 0 ? " first" : ""}">${esc(names[id] || "?")} · ${pts} pt${pts > 1 ? "s" : ""}</span>`).join("");
+    const best = (g.bestWords || []).map((w) => `« ${esc(w.text)} » (${esc(names[w.id] || "?")}, ${w.votes} vote${w.votes > 1 ? "s" : ""})`).join(", ");
     return `<div class="card">
       <h3>${esc(title)}</h3>
       <div class="chips">${podium}</div>
+      ${best ? `<p class="small mt">Mot de la partie : <strong>${best}</strong></p>` : ""}
       <div class="mt">${(g.rounds || []).map((r) => roundBlock(r, false)).join("")}</div>
     </div>`;
   }
@@ -748,6 +805,47 @@
     html += games.map((g) => gameBlock(g, `Partie du ${formatDate(g.endedAt)}`)).join("");
     if (!current && !games.length) html += `<p class="sub">Aucune partie terminée pour l'instant. Les parties s'enregistrent ici à la fin de chaque partie, avec les mots, les rôles et les votes de chaque manche.</p>`;
     openSheet(html);
+  }
+
+  // ---------- Menu de l'hôte ----------
+  function openHostPanel() {
+    const st = room.state;
+    const inClues = st.phase === "clues" || st.phase === "vote";
+    const speaker = st.phase === "clues" && !st.replay ? st.players.find((p) => p.id === st.order[st.turn]) : null;
+    const redo = inClues && !st.replay
+      ? st.order.filter((id) => st.clues.some((c) => c.id === id)).map((id) => `<button class="chip" data-host="redo" data-target="${esc(id)}">${esc(nameOf(st, id))}</button>`).join("")
+      : "";
+    const redoBlock = inClues ? `
+      <h3 class="mt">Faire rejouer</h3>
+      <p class="small">Le joueur refait son dernier indice${st.phase === "vote" ? ", puis le vote reprend de zéro" : ""}.</p>
+      <div class="chips">${redo || `<span class="small">${st.replay ? "Un joueur refait déjà son indice." : "Personne n'a encore donné d'indice."}</span>`}</div>` : "";
+    openSheet(`
+      <div data-hostpanel="1">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Menu de l'hôte</h2><button class="btn small" data-sheet="close">Fermer</button></div>
+        <div class="stack">
+          <button class="btn block ${st.paused ? "primary" : "dark"}" data-host="pause">${st.paused ? "Reprendre la partie" : "Mettre en pause"}</button>
+          ${speaker && speaker.id !== me.id ? `<button class="btn block" data-host="skip">Passer le tour de ${esc(speaker.name)}</button>` : ""}
+        </div>
+        ${redoBlock}
+        <h3 class="mt">Arrêter</h3>
+        <div class="stack">
+          ${st.phase !== "best" ? `<button class="btn block" data-host="finish">Terminer la partie maintenant</button>` : ""}
+          <button class="btn block" data-host="cancel">Annuler la partie</button>
+        </div>
+        <p class="small mt">Terminer garde les manches finies, passe au vote du mot de la partie puis au classement. Annuler renvoie tout le monde au salon sans enregistrer la partie.</p>
+      </div>`, false, "drawer");
+  }
+
+  function hostAction(t) {
+    const st = room && room.state;
+    if (!st || !room.isHost) return;
+    const what = t.dataset.host;
+    if (what === "pause") send("pause", { paused: !st.paused });
+    else if (what === "skip") send("skipTurn");
+    else if (what === "redo") send("redo", { target: t.dataset.target });
+    else if (what === "finish") { if (!confirm("Terminer la partie maintenant ?")) return; send("finish"); }
+    else if (what === "cancel") { if (!confirm("Annuler la partie ? Les points de cette partie seront perdus.")) return; send("cancel"); }
+    closeSheet();
   }
 
   // ---------- Feuille profil ----------
@@ -804,15 +902,16 @@
     if (after) after(); else render();
   }
 
-  function openSheet(html, isProfile) {
-    $sheet.innerHTML = `<div class="sheet-backdrop" data-sheet="backdrop"><div class="sheet" role="dialog" aria-modal="true" ${isProfile ? 'data-profile="1"' : ""}>${html}</div></div>`;
+  function openSheet(html, isProfile, variant) {
+    $sheet.innerHTML = `<div class="sheet-backdrop ${variant || ""}" data-sheet="backdrop"><div class="sheet" role="dialog" aria-modal="true" ${isProfile ? 'data-profile="1"' : ""}>${html}</div></div>`;
   }
   function closeSheet() { $sheet.innerHTML = ""; }
 
   $sheet.addEventListener("input", (e) => { if (e.target.id === "name-input" && draft) draft.name = e.target.value; });
   $sheet.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-opt],[data-sheet]");
+    const t = e.target.closest("[data-opt],[data-sheet],[data-host]");
     if (!t) return;
+    if (t.dataset.host) return hostAction(t);
     if (t.dataset.sheet === "backdrop" && e.target !== t) return;
     if (t.dataset.sheet === "backdrop" && $sheet.querySelector("[data-profile]") && !me.name) return;
     if (t.dataset.sheet) { closeSheet(); return; }
@@ -841,7 +940,7 @@
     if (!t || t.disabled) return;
     const st = room && room.state;
     const act = t.dataset.act;
-    if (act !== "closevote") ui.voteConfirm = false;
+    if (act !== "closevote" && act !== "closebest") ui.voteConfirm = false;
     if (act !== "finish") ui.finishConfirm = false;
     if (act === "profile") return openProfile();
     if (act === "history") return openHistory();
@@ -867,6 +966,14 @@
       ui.voteConfirm = false;
       return send("closeVote");
     }
+    if (act === "closebest") {
+      const everyone = st.players.every((p) => st.best.voted[p.id]);
+      if (!everyone && !ui.voteConfirm) { ui.voteConfirm = true; return render(); }
+      ui.voteConfirm = false;
+      return send("finish");
+    }
+    if (act === "hostmenu") return openHostPanel();
+    if (act === "resume") return send("pause", { paused: false });
     if (act === "next") return send("next");
     if (act === "finish") {
       if (!ui.finishConfirm) { ui.finishConfirm = true; return render(); }
@@ -887,6 +994,11 @@
       const p = st.players.find((x) => x.id === t.dataset.kick);
       if (p && confirm(`Retirer ${p.name} de la salle ?`)) send("kick", { target: p.id });
       return;
+    }
+    if (t.dataset.best) {
+      room.myBest = { game: st.startedAt, key: t.dataset.best };
+      send("bestVote", { key: t.dataset.best });
+      return render();
     }
     if (t.dataset.vote) {
       room.myVote = { deal: st.deal, target: t.dataset.vote };

@@ -66,6 +66,8 @@ const BASE = 'http://localhost:8080/essai/?broker=ws://localhost:8080/mqtt';
   await host.waitForSelector('.gain');
   console.log('reveal:', await host.textContent('.reveal h2'), '| guess line', await host.textContent('.reveal p.sub + p.sub').catch(() => '?'));
   await host.click('[data-act=finish]'); await host.click('[data-act=finish]');
+  await host.waitForSelector('[data-act=closebest]');
+  await host.click('[data-act=closebest]'); await host.click('[data-act=closebest]');
   for (const p of pages) await p.waitForSelector('.podium');
   console.log('end:', await host.textContent('.winner h2'));
   await host.click('[data-act=replay]');

@@ -7,7 +7,7 @@
   const CLUE_MAX = 40;
   const GUESS_TIME = 60000;
   const OFFLINE_AFTER = 30000;
-  const POINTS = { civilFound: 2, impostorHidden: 3, mrWhiteGuess: 3 };
+  const POINTS = { civilFound: 2, impostorHidden: 3, mrWhiteGuess: 3, bestWordVote: 1 };
   const ROUND_CHOICES = [3, 5, 8, 10, 15];
   const MAX_ARCHIVE = 12;
 
@@ -82,7 +82,7 @@
         hostId: host.id,
         phase: "lobby",
         deal: 0,
-        settings: { undercovers: 1, mrWhite: true, categories: ["gaming", "anime", "quotidien", "geo"], clueTime: 30, clueRounds: 2, rounds: 5 },
+        settings: { undercovers: 1, mrWhite: true, categories: ["gaming", "anime", "quotidien", "geo", "nature"], clueTime: 30, clueRounds: 2, rounds: 5 },
         players: [{ id: host.id, name: host.name, avatar: host.avatar, ready: true, online: true }],
         scores: {},
         acks: {},
@@ -208,25 +208,44 @@
           if (!isHost || st.phase !== "lobby") return false;
           return this.start(now);
         case "clue":
+          if (st.paused) return false;
           return this.submitClue(action, now);
         case "vote":
+          if (st.paused) return false;
           return this.castVote(action, now);
         case "closeVote":
-          if (!isHost || st.phase !== "vote") return false;
+          if (!isHost || st.phase !== "vote" || st.paused) return false;
           this.resolveVote(now);
           return true;
         case "next":
-          if (!isHost || st.phase !== "reveal") return false;
+          if (!isHost || st.phase !== "reveal" || st.paused) return false;
           return this.nextRound(now);
         case "finish":
           if (!isHost || st.phase === "lobby" || st.phase === "end") return false;
-          this.finishGame();
+          if (st.phase === "best") this.resolveBest();
+          else this.endGame();
           return true;
         case "guess":
+          if (st.paused) return false;
           return this.submitGuess(action);
         case "skipTurn":
-          if (!isHost || st.phase !== "clues") return false;
+          if (!isHost || st.phase !== "clues" || st.paused) return false;
           return this.endTurn(now, null);
+        case "pause":
+          if (!isHost || st.phase === "lobby" || st.phase === "end") return false;
+          return action.paused ? this.pause(now) : this.resume(now);
+        case "redo":
+          if (!isHost) return false;
+          return this.redoClue(action.target, now);
+        case "cancel":
+          if (!isHost || st.phase === "lobby") return false;
+          st.scores = {};
+          st.history = [];
+          this.backToLobby();
+          this.notify("L'hôte a annulé la partie.");
+          return true;
+        case "bestVote":
+          return this.castBestVote(action);
         case "lobby":
           if (!isHost || st.phase !== "end") return false;
           this.backToLobby();
@@ -256,6 +275,11 @@
       delete this.secret.keys[id];
       delete st.acks[id];
       this.notify(`${gone.name} a quitté la partie.`);
+      if (st.phase === "best") {
+        delete this.secret.bestVotes[id];
+        delete st.best.voted[id];
+        return true;
+      }
       if (!this.inRound(id)) return true;
       const turnId = st.order[st.turn];
       st.order = st.order.filter((p) => p !== id);
@@ -266,13 +290,12 @@
       }
       if (st.order.length < 2) { this.finishGame(); return true; }
       if (st.phase === "clues") {
-        if (turnId === id) {
-          // Le joueur suivant a glissé à l'index courant : on rejoue l'index sans enregistrer d'indice.
-          st.turn--;
-          this.endTurn(now, undefined);
-        } else {
-          st.turn = Math.max(0, st.order.indexOf(turnId));
-        }
+        const replaying = st.replay && st.replay.id === id;
+        if (replaying) st.replay = null;
+        // Si c'est le joueur parti qui parlait, le suivant a glissé à l'index courant.
+        if (turnId === undefined) st.turn = st.order.length;
+        else if (turnId !== id) st.turn = st.order.indexOf(turnId);
+        if (replaying || (turnId === id && !st.replay)) this.advance(now);
       } else if (st.phase === "vote") {
         this.maybeCloseVote(now);
       } else if (st.phase === "guess" && st.guess && st.guess.id === id) {
@@ -281,18 +304,31 @@
       return true;
     }
 
+    // Les thèmes tournent : chacun sort une fois avant qu'un autre revienne, jamais deux fois de suite.
+    // Tirer parmi toutes les paires favorisait les gros thèmes.
     pickPair() {
-      const pool = [];
-      for (const cat of this.words) {
-        if (!this.state.settings.categories.includes(cat.id)) continue;
-        cat.pairs.forEach((pair, i) => pool.push({ cat, pair, key: cat.id + ":" + i }));
+      const sec = this.secret;
+      const cats = this.words.filter((c) => this.state.settings.categories.includes(c.id) && c.pairs.length);
+      sec.catQueue = (sec.catQueue || []).filter((id) => cats.some((c) => c.id === id));
+      if (!sec.catQueue.length) {
+        const queue = shuffle(cats.map((c) => c.id));
+        if (queue.length > 1 && queue[0] === sec.lastCat) queue.push(queue.shift());
+        sec.catQueue = queue;
       }
-      let fresh = pool.filter((p) => !this.secret.usedPairs.includes(p.key));
-      if (!fresh.length) { this.secret.usedPairs = []; fresh = pool; }
-      const chosen = fresh[Math.floor(Math.random() * fresh.length)];
-      this.secret.usedPairs.push(chosen.key);
+      const catId = sec.catQueue.shift();
+      const cat = cats.find((c) => c.id === catId);
+      sec.lastCat = cat.id;
+      const keys = cat.pairs.map((_, i) => cat.id + ":" + i);
+      let fresh = keys.filter((k) => !sec.usedPairs.includes(k));
+      if (!fresh.length) {
+        sec.usedPairs = sec.usedPairs.filter((k) => !keys.includes(k));
+        fresh = keys;
+      }
+      const key = fresh[Math.floor(Math.random() * fresh.length)];
+      sec.usedPairs.push(key);
+      const pair = cat.pairs[Number(key.split(":")[1])];
       const flip = Math.random() < 0.5;
-      return { civil: flip ? chosen.pair[1] : chosen.pair[0], undercover: flip ? chosen.pair[0] : chosen.pair[1], category: chosen.cat.label };
+      return { civil: flip ? pair[1] : pair[0], undercover: flip ? pair[0] : pair[1], category: cat.label };
     }
 
     start(now) {
@@ -305,6 +341,7 @@
       st.startedAt = Date.now();
       st.round = 0;
       st.outcome = null;
+      st.best = null;
       this.startRound(now);
       return true;
     }
@@ -330,6 +367,7 @@
       st.voted = {};
       st.guess = null;
       st.outcome = null;
+      st.replay = null;
       st.sub = 1;
       st.phase = "clues";
       // Mr White ne parle jamais en premier : il n'aurait aucun indice pour bluffer.
@@ -356,9 +394,14 @@
       this.state.turnLeft = ms || null;
     }
 
+    speaker() {
+      const st = this.state;
+      return st.replay ? st.replay.id : st.order[st.turn];
+    }
+
     submitClue(action, now) {
       const st = this.state;
-      if (st.phase !== "clues" || st.order[st.turn] !== action.id) return false;
+      if (st.phase !== "clues" || this.speaker() !== action.id) return false;
       const text = cleanText(action.text, CLUE_MAX);
       if (!text) return false;
       return this.endTurn(now, text);
@@ -366,10 +409,22 @@
 
     endTurn(now, text) {
       const st = this.state;
-      const id = st.order[st.turn];
-      if (id && text !== undefined) st.clues.push({ sub: st.sub, id, text });
-      st.turn++;
-      if (st.turn >= st.order.length) {
+      if (st.replay) {
+        // L'indice refait reprend sa place dans l'ordre de passage.
+        st.clues.splice(st.replay.at, 0, { sub: st.replay.sub, id: st.replay.id, text });
+        st.replay = null;
+      } else {
+        const id = st.order[st.turn];
+        if (id && text !== undefined) st.clues.push({ sub: st.sub, id, text });
+        st.turn++;
+      }
+      this.advance(now);
+      return true;
+    }
+
+    advance(now) {
+      const st = this.state;
+      if (!st.replay && st.turn >= st.order.length) {
         if (st.sub < st.settings.clueRounds) {
           st.sub++;
           st.turn = 0;
@@ -379,10 +434,57 @@
           this.secret.votes = {};
           this.secret.deadline = null;
           st.turnLeft = null;
-          return true;
+          return;
         }
       }
       this.armTurn(now);
+      if (st.paused) this.freeze(now);
+    }
+
+    // Le joueur redonne son dernier indice ; depuis le vote, on y revient ensuite avec des votes remis à zéro.
+    redoClue(id, now) {
+      const st = this.state;
+      if (!["clues", "vote"].includes(st.phase) || st.replay || !this.inRound(id)) return false;
+      let at = -1;
+      st.clues.forEach((c, i) => { if (c.id === id) at = i; });
+      if (at < 0) return false;
+      const [old] = st.clues.splice(at, 1);
+      st.replay = { id, at, sub: old.sub };
+      if (st.phase === "vote") {
+        st.phase = "clues";
+        st.turn = st.order.length;
+        st.sub = st.settings.clueRounds;
+        st.voted = {};
+        this.secret.votes = {};
+      }
+      this.armTurn(now);
+      if (st.paused) this.freeze(now);
+      const p = this.player(id);
+      this.notify(`${p ? p.name : "Un joueur"} refait son indice.`);
+      return true;
+    }
+
+    freeze(now) {
+      const sec = this.secret;
+      sec.pausedLeft = sec.deadline ? Math.max(0, sec.deadline - now) : null;
+      sec.deadline = null;
+      this.state.turnLeft = sec.pausedLeft;
+    }
+
+    pause(now) {
+      if (this.state.paused) return false;
+      this.state.paused = true;
+      this.freeze(now);
+      return true;
+    }
+
+    resume(now) {
+      const st = this.state;
+      const sec = this.secret;
+      if (!st.paused) return false;
+      st.paused = false;
+      if (sec.pausedLeft != null) sec.deadline = now + sec.pausedLeft;
+      sec.pausedLeft = null;
       return true;
     }
 
@@ -464,21 +566,71 @@
 
     nextRound(now) {
       if (this.state.round >= this.state.settings.rounds || this.state.players.length < MIN_PLAYERS) {
-        this.finishGame();
+        this.endGame();
         return true;
       }
       this.startRound(now);
       return true;
     }
 
+    bestCandidates() {
+      const list = [];
+      (this.state.history || []).forEach((r, ri) => (r.clues || []).forEach((c, ci) => {
+        if (c.text != null) list.push({ key: ri + "." + ci, id: c.id, text: c.text, round: r.round });
+      }));
+      return list;
+    }
+
+    // Avant le classement final : chacun vote pour le meilleur indice de la partie, hors des siens.
+    endGame() {
+      const st = this.state;
+      const authors = new Set(this.bestCandidates().map((c) => c.id));
+      if (authors.size < 2 || st.players.length < 2) { this.finishGame(); return; }
+      st.phase = "best";
+      st.paused = false;
+      st.best = { voted: {}, result: null };
+      this.secret.bestVotes = {};
+      this.secret.deadline = null;
+      st.turnLeft = null;
+    }
+
+    castBestVote(action) {
+      const st = this.state;
+      if (st.phase !== "best") return false;
+      const cand = this.bestCandidates().find((c) => c.key === action.key);
+      if (!cand || cand.id === action.id) return false;
+      this.secret.bestVotes[action.id] = cand.key;
+      st.best.voted[action.id] = true;
+      return true;
+    }
+
+    resolveBest() {
+      const st = this.state;
+      const cands = this.bestCandidates();
+      const tally = {};
+      for (const key of Object.values(this.secret.bestVotes || {})) tally[key] = (tally[key] || 0) + 1;
+      const gains = {};
+      for (const c of cands) {
+        const n = tally[c.key] || 0;
+        if (!n) continue;
+        gains[c.id] = (gains[c.id] || 0) + n * POINTS.bestWordVote;
+      }
+      for (const [id, pts] of Object.entries(gains)) st.scores[id] = (st.scores[id] || 0) + pts;
+      const top = Math.max(0, ...Object.values(tally));
+      const winners = top ? cands.filter((c) => tally[c.key] === top).map((c) => ({ id: c.id, text: c.text, round: c.round, votes: top })) : [];
+      st.best = { voted: st.best ? st.best.voted : {}, result: { tally, gains, winners } };
+      this.finishGame();
+    }
+
     finishGame() {
       const st = this.state;
+      st.paused = false;
       if (st.history && st.history.length) {
         const names = {};
         st.history.forEach((r) => Object.assign(names, r.names));
         st.players.forEach((p) => { names[p.id] = p.name; });
         if (!st.archive) st.archive = [];
-        st.archive.unshift({ id: st.code + "-" + (st.startedAt || Date.now()), startedAt: st.startedAt || null, endedAt: Date.now(), scores: { ...st.scores }, names, rounds: st.history });
+        st.archive.unshift({ id: st.code + "-" + (st.startedAt || Date.now()), startedAt: st.startedAt || null, endedAt: Date.now(), scores: { ...st.scores }, names, rounds: st.history, bestWords: st.best && st.best.result ? st.best.result.winners : [] });
         st.archive = st.archive.slice(0, MAX_ARCHIVE);
       }
       st.phase = "end";
@@ -489,6 +641,9 @@
     backToLobby() {
       const st = this.state;
       st.phase = "lobby";
+      st.paused = false;
+      st.replay = null;
+      st.best = null;
       st.players.forEach((p) => { p.ready = p.id === st.hostId; });
       st.round = 0;
       st.order = [];

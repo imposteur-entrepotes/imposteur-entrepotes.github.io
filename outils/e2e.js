@@ -69,6 +69,20 @@ require('fs').mkdirSync(shots, { recursive: true });
     for (const p of pages) await p.waitForSelector('.secret-card');
     if (round === 1) await host.screenshot({ path: `${shots}/05-secret.png` });
     await playClues();
+    if (round === 2) {
+      await host.click('[data-act=hostmenu]');
+      await host.waitForSelector('[data-hostpanel]');
+      await host.click('[data-host=pause]');
+      await guests[0].waitForSelector('.pause-banner');
+      await guests[0].screenshot({ path: `${shots}/13-pause.png`, fullPage: true });
+      await host.click('[data-act=hostmenu]');
+      await host.waitForTimeout(300);
+      await host.screenshot({ path: `${shots}/14-host-menu.png` });
+      await host.click('[data-host=redo]');
+      await host.click('[data-act=resume]');
+      await playClues();
+      console.log('redo ok, clues:', await host.$$eval('.vote-card .clue', (els) => els.length));
+    }
     await guests[1].screenshot({ path: `${shots}/07-vote-r${round}.png`, fullPage: true });
     const target = await pages[0].getAttribute('.vote-card:not([disabled])', 'data-vote');
     for (const p of pages) {
@@ -86,7 +100,13 @@ require('fs').mkdirSync(shots, { recursive: true });
     await guests[0].screenshot({ path: `${shots}/09-reveal-r${round}.png`, fullPage: true });
     await host.click('[data-act=next]');
   }
+  for (const p of pages) await p.waitForSelector('[data-best]');
+  for (const p of pages) await p.click('[data-best]:not([disabled])');
+  await guests[1].screenshot({ path: `${shots}/15-best.png`, fullPage: true });
+  await host.waitForFunction(() => document.querySelector('.dock .hint')?.textContent.includes('Tout le monde a voté'));
+  await host.click('[data-act=closebest]');
   for (const p of pages) await p.waitForSelector('.podium');
+  console.log('best word:', await host.textContent('.best-word'));
   await guests[2].screenshot({ path: `${shots}/10-end.png`, fullPage: true });
   console.log('end:', await host.textContent('.winner h2'));
   await guests[2].click('button[data-act=history]');

@@ -210,6 +210,9 @@ h3 { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 18px; }
 .topbar .round { font-weight: 800; font-size: 18px; }
 .topbar .theme { font-size: 14px; color: var(--muted); }
+.topbar-actions { gap: 8px; max-width: 62%; justify-content: flex-end; }
+.topbar-actions .word-chip { max-width: none; min-width: 0; }
+.topbar-actions .btn { flex: none; }
 .word-chip {
   display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px;
   border: 2px solid var(--ink); border-radius: 12px; background: var(--ink); color: var(--paper); font-weight: 700;
@@ -367,3 +370,17 @@ details[open] summary::after { content: "–"; }
 .round-body .players li { gap: 10px; padding: 6px 0; }
 .chip-static { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border-radius: 10px; border: 2px solid var(--ink); font-weight: 700; font-size: 14px; background: var(--card); }
 .chip-static.first { background: var(--yellow); }
+
+/* Menu de l'hôte, en tiroir sur le côté */
+.sheet-backdrop.drawer { justify-content: flex-end; align-items: stretch; }
+.sheet-backdrop.drawer .sheet {
+  width: min(88vw, 380px); max-height: none; height: 100dvh;
+  border: var(--border); border-right: 0; border-radius: 22px 0 0 22px;
+  padding-top: calc(20px + env(safe-area-inset-top));
+  animation: slide-in .2s ease;
+}
+@keyframes slide-in { from { transform: translateX(100%); } to { transform: none; } }
+.pause-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pause-banner .btn.small { box-shadow: 0 3px 0 var(--red); }
+.best-word { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.best-word strong { font-size: 22px; line-height: 1.2; word-break: break-word; }
