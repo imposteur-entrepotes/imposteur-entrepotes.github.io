@@ -57,6 +57,8 @@ const BASE = 'http://localhost:8080/essai/?broker=ws://localhost:8080/mqtt';
     if (await target.count()) await target.first().click();
     else await p.locator('.vote-card:not([disabled])').first().click();
   }
+  await host.waitForFunction(() => document.querySelector('.dock .hint')?.textContent.includes('Tout le monde a voté'));
+  await host.click('[data-act=closevote]');
   const mw = pages[mwIdx];
   await mw.waitForSelector('#guess-input');
   await mw.fill('#guess-input', civilWord.toLowerCase());

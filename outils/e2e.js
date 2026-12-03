@@ -75,6 +75,9 @@ require('fs').mkdirSync(shots, { recursive: true });
       const sel = `.vote-card[data-vote="${target}"]:not([disabled])`;
       if (await p.$(sel)) await p.click(sel); else await p.click('.vote-card:not([disabled])');
     }
+    await host.waitForFunction(() => document.querySelector('.dock .hint')?.textContent.includes('Tout le monde a voté'));
+    await guests[1].screenshot({ path: `${shots}/07b-voted-r${round}.png`, fullPage: true });
+    await host.click('[data-act=closevote]');
     await host.waitForSelector('#guess-input, .gain, [data-form=guess], .reveal', { timeout: 10000 });
     await host.waitForTimeout(600);
     for (const p of pages) if (await p.$('#guess-input')) { await p.screenshot({ path: `${shots}/08-guess.png`, fullPage: true }); await p.fill('#guess-input', 'mauvais'); await p.click('form[data-form=guess] button'); }
