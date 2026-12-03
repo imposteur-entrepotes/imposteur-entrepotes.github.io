@@ -21,7 +21,7 @@ Site entièrement statique, sans serveur à nous. Le temps réel passe par un br
 
 1. Faire les changements dans `essai/`.
 2. Tester en local (ci-dessous), puis pousser : la version d'essai est en ligne sur `/essai/` une minute plus tard.
-3. Quand c'est bon et que personne ne joue, recopier `essai/` à la racine. Si le format de l'état a changé (champs de `game.js`), mettre un nouveau `PREFIX` dans `net.js` à la racine pour que les anciennes salles et les nouvelles ne se mélangent pas.
+3. Quand c'est bon et que personne ne joue, recopier `essai/` à la racine. Si le format de l'état a changé (champs de `game.js`), mettre un nouveau `PREFIX` dans `net.js` à la racine pour que les anciennes salles et les nouvelles ne se mélangent pas. Monter aussi le `?v=` des fichiers dans `index.html`, sinon les téléphones peuvent garder l'ancienne version en cache une dizaine de minutes.
 
 Ajouter des mots : une ligne `["mot A", "mot B"]` dans la bonne catégorie de `words.js`.
 
