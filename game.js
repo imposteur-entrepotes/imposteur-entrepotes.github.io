@@ -9,6 +9,7 @@
   const OFFLINE_AFTER = 30000;
   const POINTS = { civilFound: 2, impostorHidden: 3, mrWhiteGuess: 3 };
   const ROUND_CHOICES = [3, 5, 8, 10, 15];
+  const MAX_ARCHIVE = 12;
 
   function shuffle(list) {
     const a = list.slice();
@@ -95,6 +96,8 @@
         voted: {},
         guess: null,
         outcome: null,
+        history: [],
+        archive: [],
         notice: null
       },
       secret: { keys: { [host.id]: host.secret }, roles: {}, words: null, votes: {}, lastSeen: {}, deadline: null, usedPairs: [] }
@@ -298,6 +301,8 @@
       if (problem) { this.notify(problem); return true; }
       st.scores = {};
       st.players.forEach((p) => { st.scores[p.id] = 0; });
+      st.history = [];
+      st.startedAt = Date.now();
       st.round = 0;
       st.outcome = null;
       this.startRound(now);
@@ -446,6 +451,13 @@
       out.roles = { ...roles };
       out.words = { civil: this.secret.words.civil, undercover: this.secret.words.undercover };
       out.impostorsFound = st.order.filter((id) => roles[id] !== "civil").every((id) => out.designated.includes(id));
+      const names = {};
+      st.order.forEach((id) => { const p = this.player(id); names[id] = p ? p.name : "?"; });
+      if (!st.history) st.history = [];
+      st.history.push({
+        round: st.round, category: st.category, words: out.words, roles: out.roles, votes: out.votes,
+        designated: out.designated, gains, names, guess: st.guess ? { id: st.guess.id, text: st.guess.text, correct: st.guess.correct } : null
+      });
       st.phase = "reveal";
       this.secret.deadline = null;
       st.turnLeft = null;
@@ -462,6 +474,14 @@
 
     finishGame() {
       const st = this.state;
+      if (st.history && st.history.length) {
+        const names = {};
+        st.history.forEach((r) => Object.assign(names, r.names));
+        st.players.forEach((p) => { names[p.id] = p.name; });
+        if (!st.archive) st.archive = [];
+        st.archive.unshift({ id: st.code + "-" + (st.startedAt || Date.now()), startedAt: st.startedAt || null, endedAt: Date.now(), scores: { ...st.scores }, names, rounds: st.history });
+        st.archive = st.archive.slice(0, MAX_ARCHIVE);
+      }
       st.phase = "end";
       this.secret.deadline = null;
       st.turnLeft = null;

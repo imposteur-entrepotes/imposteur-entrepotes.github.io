@@ -107,6 +107,7 @@
 
   function onState() {
     const st = room.state;
+    if (st && st.archive) rememberGames(st.archive);
     if (st && st.notice && st.notice.n > lastNotice) {
       if (lastNotice) toast(st.notice.text);
       lastNotice = st.notice.n;
@@ -290,6 +291,7 @@
         <input id="join-code" class="field code grow" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" value="${hash ? hash.code : ""}" aria-label="Code de la salle">
         <button class="btn dark" type="submit">Rejoindre</button>
       </form>
+      ${localArchive().length ? `<button class="btn block mt" data-act="history">Historique de mes parties (${localArchive().length})</button>` : ""}
       <div class="card flat mt">
         <details>
           <summary>Comment on joue</summary>
@@ -365,6 +367,7 @@
         <ul class="players">${players}</ul>
         <div class="row mt" style="justify-content:space-between">
           <button class="link" data-act="profile">Modifier mon avatar</button>
+          <button class="link" data-act="history">Historique</button>
           <button class="link muted" data-act="leave">${host ? "Fermer la salle" : "Quitter"}</button>
         </div>
       </div>
@@ -579,6 +582,7 @@
       </div>
       <div class="card"><h3>Points de la manche</h3><ul class="players">${rows}</ul></div>
       ${scoreboard(st, out.gains)}
+      <button class="link" data-act="history">Voir les manches précédentes</button>
       <div class="dock"><div class="dock-inner">${action}</div></div>`;
   }
 
@@ -622,6 +626,7 @@
       <div class="card winner"><h2>${title}</h2><p>${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</p></div>
       <div class="podium">${podium}</div>
       ${scoreboard(st, null)}
+      <button class="btn block" data-act="history">Revoir la partie : mots, rôles et votes</button>
       <div class="dock"><div class="dock-inner">${action}</div></div>`;
   }
 
@@ -658,6 +663,83 @@
     openSheet(`<div class="secret-card">${content}<button class="btn primary block mt" data-sheet="close">C'est noté</button></div>`);
     const red = document.getElementById("redacted");
     if (red) red.addEventListener("click", () => { red.style.color = "var(--paper)"; });
+  }
+
+  // ---------- Historique ----------
+  const ARCHIVE_KEY = "ucv:archive";
+  function localArchive() {
+    const list = store.get(ARCHIVE_KEY);
+    return Array.isArray(list) ? list : [];
+  }
+  function rememberGames(games) {
+    if (!Array.isArray(games) || !games.length) return;
+    const known = localArchive();
+    const ids = new Set(known.map((g) => g.id));
+    const fresh = games.filter((g) => g && g.id && !ids.has(g.id));
+    if (fresh.length) store.set(ARCHIVE_KEY, fresh.concat(known).sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0)).slice(0, 30));
+  }
+
+  function formatDate(ts) {
+    if (!ts) return "";
+    try { return new Date(ts).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+    catch (e) { return ""; }
+  }
+
+  function roundBlock(r, open) {
+    const nm = (id) => esc((r.names && r.names[id]) || "?");
+    const ids = Object.keys(r.roles || {});
+    const rows = ids.map((id) => `
+      <li>
+        <div class="grow">
+          <div class="pname">${nm(id)}</div>
+          <div class="small">${r.votes && r.votes[id] ? "a voté " + nm(r.votes[id]) : "n'a pas voté"}${(r.designated || []).includes(id) ? " · désigné" : ""}</div>
+        </div>
+        <span class="tag ${r.roles[id]}">${ROLE_LABEL[r.roles[id]] || ""}</span>
+        <span class="gain ${r.gains && r.gains[id] ? "" : "zero"}">+${(r.gains && r.gains[id]) || 0}</span>
+      </li>`).join("");
+    const guess = r.guess && r.guess.text != null
+      ? `<p class="small">Mr White (${nm(r.guess.id)}) a tenté « ${esc(r.guess.text)} » : ${r.guess.correct ? "trouvé" : "raté"}.</p>` : "";
+    return `<details class="round-block" ${open ? "open" : ""}>
+      <summary><span>Manche ${r.round} · ${esc(r.category || "")}</span><span class="small">${esc(r.words ? r.words.civil : "")} / ${esc(r.words ? r.words.undercover : "")}</span></summary>
+      <div class="round-body">
+        <p class="small">Civils : <strong>${esc(r.words ? r.words.civil : "")}</strong> · Undercovers : <strong>${esc(r.words ? r.words.undercover : "")}</strong></p>
+        ${guess}
+        <ul class="players">${rows}</ul>
+      </div>
+    </details>`;
+  }
+
+  function gameBlock(g, title) {
+    const names = g.names || {};
+    const ranking = Object.entries(g.scores || {}).sort((a, b) => b[1] - a[1]);
+    const podium = ranking.map(([id, pts], i) => `<span class="chip-static${i === 0 ? " first" : ""}">${esc(names[id] || "?")} · ${pts} pt${pts > 1 ? "s" : ""}</span>`).join("");
+    return `<div class="card">
+      <h3>${esc(title)}</h3>
+      <div class="chips">${podium}</div>
+      <div class="mt">${(g.rounds || []).map((r) => roundBlock(r, false)).join("")}</div>
+    </div>`;
+  }
+
+  function openHistory() {
+    const st = room && room.state;
+    let html = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Historique</h2><button class="btn small" data-sheet="close">Fermer</button></div>`;
+    const current = st && st.history && st.history.length && st.phase !== "end" && st.phase !== "lobby";
+    if (current) {
+      const names = {};
+      st.players.forEach((p) => { names[p.id] = p.name; });
+      html += gameBlock({ scores: st.scores, names, rounds: st.history.slice().reverse() }, "Partie en cours");
+    }
+    const games = [];
+    const seen = new Set();
+    for (const g of [...((st && st.archive) || []), ...localArchive()]) {
+      if (!g || seen.has(g.id)) continue;
+      seen.add(g.id);
+      games.push(g);
+    }
+    games.sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
+    html += games.map((g) => gameBlock(g, `Partie du ${formatDate(g.endedAt)}`)).join("");
+    if (!current && !games.length) html += `<p class="sub">Aucune partie terminée pour l'instant. Les parties s'enregistrent ici à la fin de chaque partie, avec les mots, les rôles et les votes de chaque manche.</p>`;
+    openSheet(html);
   }
 
   // ---------- Feuille profil ----------
@@ -754,6 +836,7 @@
     if (act !== "closevote") ui.voteConfirm = false;
     if (act !== "finish") ui.finishConfirm = false;
     if (act === "profile") return openProfile();
+    if (act === "history") return openHistory();
     if (act === "create") return createRoom();
     if (act === "home") { room = null; history.replaceState(null, "", location.pathname + location.search); return render(); }
     if (act === "leave") return leaveRoom();

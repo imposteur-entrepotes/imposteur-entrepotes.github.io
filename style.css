@@ -358,3 +358,12 @@ details[open] summary::after { content: "–"; }
 .podium-step.step-1 { order: 2; background: var(--yellow); padding-bottom: 28px; }
 .podium-step.step-2 { order: 1; }
 .podium-step.step-3 { order: 3; padding-bottom: 6px; }
+
+/* Historique */
+.round-block { border-top: 2px dashed var(--soft); padding: 10px 0; }
+.round-block summary { flex-wrap: wrap; gap: 4px 10px; }
+.round-block summary::after { margin-left: auto; }
+.round-body { padding-top: 8px; }
+.round-body .players li { gap: 10px; padding: 6px 0; }
+.chip-static { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border-radius: 10px; border: 2px solid var(--ink); font-weight: 700; font-size: 14px; background: var(--card); }
+.chip-static.first { background: var(--yellow); }
