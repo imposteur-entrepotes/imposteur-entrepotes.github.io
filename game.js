@@ -395,9 +395,8 @@
       return true;
     }
 
-    maybeCloseVote(now) {
-      if (this.state.order.every((id) => this.state.voted[id])) this.resolveVote(now);
-    }
+    // Le vote ne se clôt jamais tout seul : l'hôte le termine quand il veut.
+    maybeCloseVote() {}
 
     resolveVote(now) {
       const st = this.state;
@@ -456,7 +455,7 @@
       if (!st.history) st.history = [];
       st.history.push({
         round: st.round, category: st.category, words: out.words, roles: out.roles, votes: out.votes,
-        designated: out.designated, gains, names, guess: st.guess ? { id: st.guess.id, text: st.guess.text, correct: st.guess.correct } : null
+        designated: out.designated, gains, names, clues: st.clues.map((c) => ({ id: c.id, text: c.text })), guess: st.guess ? { id: st.guess.id, text: st.guess.text, correct: st.guess.correct } : null
       });
       st.phase = "reveal";
       this.secret.deadline = null;

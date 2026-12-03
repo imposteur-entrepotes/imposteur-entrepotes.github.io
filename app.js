@@ -298,7 +298,7 @@
           <div class="rules">
             <p>Tout le monde reçoit le même mot secret, sauf les <strong>undercovers</strong> qui ont un mot proche, et <strong>Mr White</strong> qui n'a rien du tout et doit improviser.</p>
             <p>Chacun son tour, donne un indice sur ton mot. Pas trop précis, sinon les imposteurs devinent ; pas trop vague, sinon on te soupçonne.</p>
-            <p>Après les indices, tout le monde vote. Le vote dure tant que chacun n'a pas voté. Ensuite, on révèle les rôles et on passe à une nouvelle paire de mots : personne n'est éliminé.</p>
+            <p>Après les indices, tout le monde vote. Pas de chrono : c'est l'hôte qui clôt le vote. Ensuite, on révèle les rôles et on passe à une nouvelle paire de mots : personne n'est éliminé.</p>
             <p><strong>Les points :</strong> un civil qui vote pour un imposteur marque 2 points. Un imposteur que le groupe ne désigne pas marque 3 points. Mr White désigné peut encore marquer 3 points s'il devine le mot des civils. Le meilleur score à la dernière manche gagne.</p>
           </div>
         </details>
@@ -420,7 +420,7 @@
           </div>
           <div class="chips">${cats}</div>
         </div>
-        <p class="small" style="margin:6px 0 0">Le vote n'a pas de limite de temps. Points : civil qui vote juste +${Game.POINTS.civilFound}, imposteur non désigné +${Game.POINTS.impostorHidden}, Mr White qui devine le mot +${Game.POINTS.mrWhiteGuess}.</p>
+        <p class="small" style="margin:6px 0 0">Le vote n'a pas de chrono, l'hôte le clôt. Points : civil qui vote juste +${Game.POINTS.civilFound}, imposteur non désigné +${Game.POINTS.impostorHidden}, Mr White qui devine le mot +${Game.POINTS.mrWhiteGuess}.</p>
       </div>`;
   }
 
@@ -505,7 +505,13 @@
       </button>`;
     }).join("");
     const faces = voters.map((p) => `<div title="${esc(p.name)}" class="${st.voted[p.id] ? "" : "pending"}">${avatar(p.avatar, "sm")}</div>`).join("");
-    const hint = !canVote ? "Les joueurs de la manche votent." : myVote ? "Vote enregistré. Tu peux changer d'avis tant que tout le monde n'a pas voté." : "Touche le joueur que tu soupçonnes.";
+    const allVoted = votedCount === voters.length;
+    const hint = !canVote ? "Les joueurs de la manche votent." : myVote ? "Vote enregistré. Tu peux changer d'avis tant que l'hôte n'a pas clos le vote." : "Touche le joueur que tu soupçonnes.";
+    const missing = voters.length - votedCount;
+    const dock = room.isHost
+      ? `<button class="btn ${allVoted ? "primary" : ui.voteConfirm ? "dark" : ""} block" data-act="closevote">${allVoted ? "Clore le vote" : ui.voteConfirm ? `Confirmer : clore sans ${missing === 1 ? "1 vote" : missing + " votes"}` : "Clore le vote"}</button>
+         <div class="hint">${allVoted ? "Tout le monde a voté." : ui.voteConfirm ? `${missing === 1 ? "1 joueur n'a" : missing + " joueurs n'ont"} pas voté. Touche encore pour clore quand même.` : `${votedCount} / ${voters.length} ont voté.`}</div>`
+      : `<div class="hint">${allVoted ? "Tout le monde a voté, l'hôte va clore le vote" : "Le vote reste ouvert jusqu'à ce que l'hôte le close"}<span class="dots"></span></div>`;
     return `${topbar(st)}
       <h2>Qui est l'imposteur ?</h2>
       <p class="sub">${hint}</p>
@@ -515,9 +521,9 @@
           <h3 style="margin:0">Ont voté</h3><strong>${votedCount} / ${voters.length}</strong>
         </div>
         <div class="voters mt">${faces}</div>
-        <p class="small" style="margin:10px 0 0">Pas de chrono : le vote se termine quand tout le monde a voté.</p>
-        ${room.isHost ? `<button class="link muted mt" data-act="closevote">${ui.voteConfirm ? "Confirmer : clore le vote maintenant" : "Clore le vote sans attendre"}</button>` : ""}
-      </div>`;
+        <p class="small" style="margin:10px 0 0">Pas de chrono : c'est l'hôte qui clôt le vote.</p>
+      </div>
+      <div class="dock"><div class="dock-inner">${dock}</div></div>`;
   }
 
   function guessView(st) {
@@ -558,6 +564,7 @@
         ${avatar(p ? p.avatar : null, "sm")}
         <div class="grow">
           <div class="pname">${esc(nameOf(st, id))}</div>
+          ${clueChips(st, id)}
           <div class="small">${target ? "a voté " + esc(nameOf(st, target)) : "n'a pas voté"}${votesFor ? ` · ${votesFor} vote${votesFor > 1 ? "s" : ""} reçu${votesFor > 1 ? "s" : ""}` : ""}</div>
         </div>
         <span class="tag ${role}">${ROLE_LABEL[role]}</span>
@@ -580,7 +587,7 @@
           <div><span class="small">Mot des undercovers</span><strong>${esc(out.words.undercover)}</strong></div>
         </div>
       </div>
-      <div class="card"><h3>Points de la manche</h3><ul class="players">${rows}</ul></div>
+      <div class="card"><h3>Indices, votes et points</h3><ul class="players">${rows}</ul></div>
       ${scoreboard(st, out.gains)}
       <button class="link" data-act="history">Voir les manches précédentes</button>
       <div class="dock"><div class="dock-inner">${action}</div></div>`;
@@ -692,6 +699,7 @@
       <li>
         <div class="grow">
           <div class="pname">${nm(id)}</div>
+          ${r.clues ? `<div class="clues">${r.clues.filter((c) => c.id === id).map((c) => c.text == null ? `<span class="clue none">pas d'indice</span>` : `<span class="clue">${esc(c.text)}</span>`).join("")}</div>` : ""}
           <div class="small">${r.votes && r.votes[id] ? "a voté " + nm(r.votes[id]) : "n'a pas voté"}${(r.designated || []).includes(id) ? " · désigné" : ""}</div>
         </div>
         <span class="tag ${r.roles[id]}">${ROLE_LABEL[r.roles[id]] || ""}</span>
@@ -854,7 +862,8 @@
     if (act === "toggleword") { ui.revealWord = !ui.revealWord; return render(); }
     if (act === "skip") return send("skipTurn");
     if (act === "closevote") {
-      if (!ui.voteConfirm) { ui.voteConfirm = true; return render(); }
+      const everyone = st.order.every((id) => st.voted[id]);
+      if (!everyone && !ui.voteConfirm) { ui.voteConfirm = true; return render(); }
       ui.voteConfirm = false;
       return send("closeVote");
     }
