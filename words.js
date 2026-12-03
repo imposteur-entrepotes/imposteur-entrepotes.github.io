@@ -57,7 +57,14 @@ window.WORD_CATEGORIES = [
       ["Chargeur", "Batterie externe"], ["AirPods", "Casque"], ["Doudoune", "Parka"], ["Écharpe", "Bonnet"],
       ["Coloc", "Studio"], ["Voisin", "Gardien"], ["Apéro", "Brunch"], ["Sieste", "Grasse matinée"],
       ["Lessive", "Vaisselle"], ["Aspirateur", "Balai"], ["Lave-vaisselle", "Lave-linge"],
-      ["Réveil", "Alarme"], ["Mairie", "Préfecture"], ["Pharmacie", "Hôpital"], ["Kiné", "Ostéo"]
+      ["Réveil", "Alarme"], ["Mairie", "Préfecture"], ["Pharmacie", "Hôpital"], ["Kiné", "Ostéo"],
+      ["Fourchette", "Cuillère"], ["Assiette", "Bol"], ["Verre", "Tasse"], ["Couteau", "Ciseaux"], ["Chaise", "Tabouret"],
+      ["Lit", "Hamac"], ["Table", "Bureau"], ["Lampe", "Bougie"], ["Fenêtre", "Porte"], ["Rideau", "Volet"],
+      ["Savon", "Shampoing"], ["Serviette", "Peignoir"], ["Peigne", "Brosse à cheveux"], ["Montre", "Bracelet"], ["Bague", "Collier"],
+      ["Jean", "Jogging"], ["Baskets", "Bottes"], ["Chemise", "T-shirt"], ["Pyjama", "Survêtement"], ["Vélo", "Trottinette"],
+      ["Voiture", "Moto"], ["Train", "Avion"], ["Télé", "Radio"], ["Ordinateur", "Tablette"], ["Ventilateur", "Climatisation"],
+      ["Radiateur", "Cheminée"], ["Escalier", "Échelle"], ["Jardin", "Balcon"], ["Cave", "Grenier"], ["Anniversaire", "Mariage"],
+      ["Vacances", "Week-end"], ["Gîte", "Hôtel"], ["Valise", "Sac de voyage"], ["Poubelle", "Composteur"], ["Boîte aux lettres", "Colis"]
     ]
   },
   {
@@ -95,7 +102,13 @@ window.WORD_CATEGORIES = [
       ["Pizza", "Calzone"], ["Carbonara", "Bolognaise"], ["Frites", "Potatoes"], ["Merguez", "Chipolata"],
       ["Mayonnaise", "Ketchup"], ["Sauce algérienne", "Sauce samouraï"], ["Babybel", "Kiri"],
       ["Danette", "Flamby"], ["Chouquette", "Profiterole"], ["Pastis", "Rosé"], ["Ratatouille", "Piperade"],
-      ["Bounty", "Mars"], ["Pho", "Ramen"]
+      ["Bounty", "Mars"], ["Pho", "Ramen"],
+      ["Tomate", "Radis"], ["Carotte", "Navet"], ["Pomme", "Poire"], ["Fraise", "Framboise"], ["Cerise", "Myrtille"],
+      ["Citron", "Pamplemousse"], ["Orange", "Clémentine"], ["Banane", "Mangue"], ["Ananas", "Noix de coco"], ["Pêche", "Abricot"],
+      ["Melon", "Pastèque"], ["Courgette", "Concombre"], ["Poivron", "Piment"], ["Oignon", "Ail"], ["Salade", "Épinards"],
+      ["Brocoli", "Chou-fleur"], ["Pomme de terre", "Patate douce"], ["Haricots verts", "Petits pois"], ["Riz", "Pâtes"],
+      ["Beurre", "Margarine"], ["Lait", "Yaourt"], ["Sel", "Poivre"], ["Miel", "Sirop d'érable"], ["Baguette", "Pain de mie"],
+      ["Jambon", "Saucisson"], ["Poulet", "Dinde"], ["Soupe", "Purée"], ["Pain perdu", "Pancake"], ["Raisin", "Kiwi"]
     ]
   },
   {
@@ -152,19 +165,52 @@ window.WORD_CATEGORIES = [
   },
   {
     id: "internet",
-    label: "Internet & persos",
+    label: "Internet & réseaux",
     pairs: [
-      ["Squeezie", "Inoxtag"], ["Cyprien", "Norman"], ["Amixem", "Joyca"], ["Z Event", "Téléthon"],
-      ["Kameto", "Gotaga"], ["ZeratoR", "Ponce"], ["Michou", "Mastu"], ["GP Explorer", "Speedons"],
-      ["Cyril Hanouna", "Yann Barthès"], ["Napoléon", "Louis XIV"], ["Marie Curie", "Simone Veil"],
-      ["Victor Hugo", "Émile Zola"], ["Molière", "Racine"], ["Le Petit Prince", "Les Misérables"],
-      ["14 juillet", "Nouvel An"], ["Coluche", "Pierre Desproges"], ["Thomas Pesquet", "Neil Armstrong"],
-      ["Philippe Etchebest", "Cyril Lignac"], ["Nabilla", "Kim Kardashian"], ["Brigitte Bardot", "Catherine Deneuve"],
-      ["Coco Chanel", "Yves Saint Laurent"], ["Louis Vuitton", "Hermès"], ["Renault", "Peugeot"],
-      ["2CV", "4L"], ["TGV", "TER"], ["SNCF", "RATP"], ["Ouigo", "BlaBlaCar"], ["Minitel", "Fax"],
-      ["Tamagotchi", "Game Boy"], ["Cartes Pokémon", "Images Panini"], ["Tecktonik", "Mannequin challenge"],
-      ["Skyblog", "MSN"], ["Wikipédia", "Doctissimo"], ["Mister V", "Kev Adams"], ["McFly et Carlito", "Les Inconnus"],
-      ["Mamie", "Papi"], ["Père Noël", "Petite souris"], ["Mozart", "Beethoven"]
+      ["Squeezie", "Inoxtag"], ["Cyprien", "Norman"], ["ZeratoR", "Ponce"], ["Michou", "Mastu"],
+      ["GP Explorer", "Speedons"], ["Z Event", "Téléthon"], ["Mister V", "Jhon Rachid"],
+      ["Mème", "GIF"], ["Story", "Réel"], ["Like", "Partage"], ["Hashtag", "Arobase"],
+      ["Influenceur", "Streamer"], ["Live", "Replay"], ["Bot", "Troll"], ["Spam", "Pub"],
+      ["Mot de passe", "Code PIN"], ["Selfie", "Photo de groupe"], ["Emoji", "Sticker"],
+      ["Notification", "Message vocal"], ["Abonné", "Ami"], ["Commentaire", "Avis"],
+      ["Wikipédia", "Doctissimo"], ["Skyblog", "MSN"], ["Minitel", "Fax"], ["Tamagotchi", "Furby"],
+      ["Tecktonik", "Mannequin challenge"], ["Cartes Pokémon", "Images Panini"], ["Google", "Bing"],
+      ["Captcha", "Cookies"], ["Podcast", "Vidéo YouTube"], ["Discord", "Messenger"], ["Groupe WhatsApp", "Conversation privée"],
+      ["Fake news", "Rumeur"], ["Buzz", "Bad buzz"], ["Unboxing", "Tuto"], ["Placement de produit", "Code promo"]
+    ]
+  },
+  {
+    id: "culture",
+    label: "Culture & histoire",
+    pairs: [
+      ["Napoléon", "Louis XIV"], ["Marie Curie", "Simone Veil"], ["Victor Hugo", "Émile Zola"], ["Molière", "Racine"],
+      ["Le Petit Prince", "Les Misérables"], ["14 juillet", "Nouvel An"], ["Coluche", "Pierre Desproges"],
+      ["Thomas Pesquet", "Neil Armstrong"], ["Philippe Etchebest", "Cyril Lignac"], ["Brigitte Bardot", "Catherine Deneuve"],
+      ["Coco Chanel", "Yves Saint Laurent"], ["Louis Vuitton", "Hermès"], ["Renault", "Peugeot"], ["2CV", "4L"],
+      ["TGV", "TER"], ["SNCF", "RATP"], ["Ouigo", "BlaBlaCar"], ["Mozart", "Beethoven"], ["Père Noël", "Petite souris"],
+      ["Jeanne d'Arc", "Marie-Antoinette"], ["Charlemagne", "Clovis"], ["De Gaulle", "Mitterrand"], ["Picasso", "Van Gogh"],
+      ["La Joconde", "La Vénus de Milo"], ["Monet", "Renoir"], ["Jules Verne", "Alexandre Dumas"], ["La Fontaine", "Charles Perrault"],
+      ["Moyen Âge", "Renaissance"], ["Révolution française", "Mai 68"], ["Château fort", "Cathédrale"], ["Chevalier", "Mousquetaire"],
+      ["Pirate", "Corsaire"], ["Roi", "Empereur"], ["Égypte antique", "Grèce antique"], ["Pharaon", "Momie"],
+      ["Viking", "Gaulois"], ["Dinosaure", "Mammouth"], ["Musée", "Exposition"], ["Opéra", "Théâtre"]
+    ]
+  },
+  {
+    id: "nature",
+    label: "Nature & animaux",
+    pairs: [
+      ["Lac", "Océan"], ["Rivière", "Fleuve"], ["Montagne", "Colline"], ["Forêt", "Jungle"], ["Désert", "Savane"],
+      ["Plage", "Crique"], ["Volcan", "Geyser"], ["Neige", "Grêle"], ["Pluie", "Orage"], ["Arc-en-ciel", "Aurore boréale"],
+      ["Soleil", "Lune"], ["Étoile", "Planète"], ["Nuage", "Brouillard"], ["Vent", "Tempête"], ["Cascade", "Source"],
+      ["Grotte", "Falaise"], ["Île", "Presqu'île"], ["Chêne", "Sapin"], ["Rose", "Tulipe"], ["Tournesol", "Marguerite"],
+      ["Champignon", "Mousse"], ["Cactus", "Palmier"], ["Chat", "Chien"], ["Lion", "Tigre"], ["Loup", "Renard"],
+      ["Dauphin", "Requin"], ["Baleine", "Orque"], ["Abeille", "Guêpe"], ["Papillon", "Libellule"], ["Fourmi", "Termite"],
+      ["Aigle", "Faucon"], ["Pigeon", "Mouette"], ["Poule", "Canard"], ["Vache", "Chèvre"], ["Cheval", "Âne"],
+      ["Lapin", "Lièvre"], ["Hérisson", "Écureuil"], ["Grenouille", "Crapaud"], ["Serpent", "Lézard"], ["Tortue", "Escargot"],
+      ["Pingouin", "Manchot"], ["Girafe", "Zèbre"], ["Éléphant", "Rhinocéros"], ["Singe", "Gorille"], ["Ours", "Panda"],
+      ["Crocodile", "Alligator"], ["Hibou", "Chouette"], ["Moustique", "Mouche"], ["Araignée", "Scorpion"], ["Méduse", "Pieuvre"],
+      ["Crabe", "Homard"], ["Coquillage", "Galet"], ["Sable", "Gravier"], ["Marée", "Vague"], ["Printemps", "Automne"],
+      ["Été", "Hiver"], ["Lever du soleil", "Coucher du soleil"], ["Mouton", "Lama"], ["Cochon", "Sanglier"], ["Souris", "Hamster"]
     ]
   }
 ];
