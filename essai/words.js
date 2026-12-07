@@ -162,7 +162,7 @@ window.WORD_CATEGORIES = [
     difficile: [
       ["Odin", "Ares"], ["Chamber", "Deadlock"], ["Gekko", "Breach"], ["Harbor", "Clove"], ["Yoru", "Iso"],
       ["Lotus", "Pearl"], ["Sunset", "Fracture"], ["Guardian", "Bulldog"], ["Frenzy", "Shorty"], ["Vyse", "Tejo"],
-      ["Ultime", "Orbe d'ultime"], ["Abyss", "Corrode"]
+      ["Sentinelle", "Initiateur"], ["Abyss", "Corrode"]
     ]
   },
   {
@@ -189,34 +189,33 @@ window.WORD_CATEGORIES = [
     label: "Overwatch",
     facile: [
       ["Tracer", "Genji"], ["Mercy", "Lúcio"], ["Reinhardt", "Winston"], ["Widowmaker", "Hanzo"], ["Tank", "Soutien"],
-      ["D.Va", "Zarya"], ["Junkrat", "Roadhog"], ["Escorte", "Contrôle"], ["Reaper", "Soldat : 76"], ["Ultime", "Capacité"]
+      ["D.Va", "Zarya"], ["Junkrat", "Roadhog"], ["Escorte", "Contrôle"], ["Reaper", "Soldat : 76"], ["Payload", "Point à capturer"]
     ],
     moyen: [
       ["Cassidy", "Ashe"], ["Zenyatta", "Moira"], ["Ana", "Baptiste"], ["Torbjörn", "Bastion"], ["Pharah", "Echo"],
       ["Doomfist", "Wrecking Ball"], ["Sigma", "Orisa"], ["Kiriko", "Brigitte"], ["King's Row", "Route 66"], ["Ilios", "Tour de Lijiang"],
-      ["Sombra", "Symmetra"], ["Action de la partie", "Carte de résumé"]
+      ["Sombra", "Symmetra"], ["Rialto", "Junkertown"]
     ],
     difficile: [
       ["Ramattra", "Mauga"], ["Junker Queen", "Hazard"], ["Lifeweaver", "Illari"], ["Juno", "Venture"], ["Sojourn", "Freja"],
       ["Numbani", "Hollywood"], ["Dorado", "Havana"], ["Circuit Royal", "Eichenwalde"], ["Nano-boost", "Transcendance"], ["Talon", "Overwatch"],
-      ["Omnics", "Shambali"]
+      ["Busan", "Népal"]
     ]
   },
   {
     id: "deadlock",
     label: "Deadlock",
     facile: [
-      ["Haze", "Wraith"], ["Abrams", "Shiv"], ["Âmes", "Expérience"], ["Patron", "Gardien"], ["Lady Geist", "Infernus"],
-      ["Tyrolienne", "Ligne de vie"], ["Mélée", "Parade"], ["Arme", "Esprit"]
+      ["Haze", "Wraith"], ["Abrams", "Shiv"], ["Patron", "Walker"], ["Lady Geist", "Infernus"],
+      ["Zipline", "Dash"], ["Melee", "Parry"], ["Items arme", "Items esprit"]
     ],
     moyen: [
       ["Kelvin", "Dynamo"], ["Bebop", "Lash"], ["Vindicta", "Grey Talon"], ["Viscous", "Mo & Krill"], ["Seven", "Paradox"],
-      ["Warden", "McGinnis"], ["Yamato", "Calico"], ["Sanctuaire", "Gardien de base"], ["Rajeunisseur", "Mid-boss"],
-      ["Voie jaune", "Voie verte"]
+      ["Warden", "McGinnis"], ["Yamato", "Calico"], ["Shrine", "Base Guardian"], ["Rejuvenator", "Mid-boss"],
+      ["Lane jaune", "Lane verte"]
     ],
     difficile: [
-      ["Pocket", "Mirage"], ["Holliday", "Sinclair"], ["Urne", "Idole"], ["Marcheur", "Base"],
-      ["Refresher", "Extra Charge"], ["Metal Skin", "Unstoppable"], ["Curse", "Knockdown"], ["Headshot Booster", "Monster Rounds"], ["Boundless Spirit", "Mystic Burst"]
+      ["Pocket", "Mirage"], ["Holliday", "Sinclair"], ["Urn", "Idol"], ["Refresher", "Extra Charge"], ["Metal Skin", "Unstoppable"], ["Curse", "Knockdown"], ["Headshot Booster", "Monster Rounds"], ["Boundless Spirit", "Mystic Burst"]
     ]
   },
   {
@@ -233,7 +232,7 @@ window.WORD_CATEGORIES = [
     ],
     difficile: [
       ["Adam Warlock", "Cloak & Dagger"], ["Namor", "Iron Fist"], ["Emma Frost", "Phoenix"], ["Tokyo 2099", "Yggsgard"],
-      ["Klyntar", "Wakanda"], ["Chrono-bouclier", "Bulle"], ["Convoi", "Domination"]
+      ["Klyntar", "Wakanda"], ["Convoi", "Domination"]
     ]
   },
   {
