@@ -45,6 +45,14 @@ require('fs').mkdirSync(shots, { recursive: true });
   await guests[0].waitForFunction(() => document.querySelector('[data-time="15"]').getAttribute('aria-pressed') === 'true');
   await guests[0].screenshot({ path: `${shots}/04-lobby-guest.png`, fullPage: true });
   await host.click('[data-manches="3"]');
+  await host.click('[data-votemode="live"]');
+  await host.click('[data-level="difficile"]');
+  await host.fill('#cat-search-lobby', 'marv');
+  await host.waitForTimeout(200);
+  console.log('themes visibles avec "marv":', await host.$$eval('[data-cat]:not([hidden])', (els) => els.map((e) => e.dataset.cat).join(',')));
+  await host.screenshot({ path: `${shots}/16-search.png`, fullPage: true });
+  await host.fill('#cat-search-lobby', '');
+  await guests[1].click('[data-act=theme]');
   await host.click('[data-act=start]');
   let shotClues = false, timedOut = false;
   async function dismiss() { for (const p of pages) if (await p.$('.secret-card')) await p.click('[data-sheet=close]'); }

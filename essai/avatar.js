@@ -72,14 +72,19 @@ window.Avatar = (function () {
     }
   }
 
-  function svg(a) {
+  // Version « éliminé » : yeux en croix, langue pendante, auréole.
+  const DEAD_EYES = `<path d="M35 45 l10 10 M45 45 l-10 10 M55 45 l10 10 M65 45 l-10 10" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/>`;
+  const DEAD_MOUTH = `<path d="M40 66 q5 -4 10 0 q5 4 10 0" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M52 67 q1 9 6 8 q3 -2 0 -8z" fill="#E58FB0" stroke="${INK}" stroke-width="2"/>`;
+  const HALO = `<ellipse cx="50" cy="12" rx="20" ry="5" fill="none" stroke="#F2B33D" stroke-width="4"/>`;
+
+  function svg(a, dead) {
     const av = sanitize(a);
     return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
       `<rect width="100" height="100" fill="${OPTIONS.bg[av.bg]}"/>` +
       `<path d="M26 100 q0 -18 24 -18 q24 0 24 18z" fill="${OPTIONS.skin[av.skin]}" stroke="${INK}" stroke-width="3"/>` +
       head(av.shape, OPTIONS.skin[av.skin]) +
       `<circle cx="34" cy="60" r="4" fill="#E5482F" opacity=".25"/><circle cx="66" cy="60" r="4" fill="#E5482F" opacity=".25"/>` +
-      eyes(av.eyes) + mouth(av.mouth) + hat(av.hat, av.shape) + `</svg>`;
+      (dead ? DEAD_EYES + DEAD_MOUTH + hat(av.hat, av.shape) + HALO : eyes(av.eyes) + mouth(av.mouth) + hat(av.hat, av.shape)) + `</svg>`;
   }
 
   return { OPTIONS, LABELS, random, sanitize, svg };
