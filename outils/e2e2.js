@@ -20,8 +20,15 @@ const BASE = 'http://localhost:8080/essai/?broker=ws://localhost:8080/mqtt';
   for (let i = 0; i < guests.length; i++) {
     const g = guests[i];
     await g.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await g.fill('#join-code', code.toLowerCase());
-    await g.click('form[data-form=join] button');
+    if (i === 0) {
+      await g.click('[data-act=rooms]');
+      await g.waitForSelector(`[data-joinroom="${code}"]`, { timeout: 8000 });
+      await g.screenshot({ path: 'shots/17-rooms.png' });
+      await g.click(`[data-joinroom="${code}"]`);
+    } else {
+      await g.fill('#join-code', code.toLowerCase());
+      await g.click('form[data-form=join] button');
+    }
     await g.fill('#name-input', names[i + 1]); await g.click('[data-opt=save]');
     await g.waitForSelector('[data-act=ready]');
     await g.click('[data-act=ready]');
@@ -65,6 +72,11 @@ const BASE = 'http://localhost:8080/essai/?broker=ws://localhost:8080/mqtt';
   await host.click('[data-act=closebest]'); await host.click('[data-act=closebest]');
   for (const p of pages) await p.waitForSelector('.podium');
   console.log('end:', await host.textContent('.winner h2'));
+  await guests[0].click('[data-act=mainmenu]');
+  await guests[0].waitForSelector('[data-act=lastroom]');
+  await guests[0].click('[data-act=lastroom]');
+  await guests[0].waitForSelector('.podium');
+  console.log('main menu and back ok');
   await host.click('[data-act=replay]');
   await guests[1].waitForSelector('[data-act=ready]');
   host.once('dialog', (d) => d.accept());

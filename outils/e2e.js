@@ -52,7 +52,7 @@ require('fs').mkdirSync(shots, { recursive: true });
   console.log('themes visibles avec "marv":', await host.$$eval('[data-cat]:not([hidden])', (els) => els.map((e) => e.dataset.cat).join(',')));
   await host.screenshot({ path: `${shots}/16-search.png`, fullPage: true });
   await host.fill('#cat-search-lobby', '');
-  await guests[1].click('[data-act=theme]');
+  await guests[1].click('[data-pref=theme]');
   await host.click('[data-act=start]');
   let shotClues = false, timedOut = false;
   async function dismiss() { for (const p of pages) if (await p.$('.secret-card')) await p.click('[data-sheet=close]'); }

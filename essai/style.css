@@ -334,6 +334,7 @@ details[open] summary::after { content: "–"; }
 
 .center { text-align: center; }
 .mt { margin-top: 16px; }
+.mb { margin-bottom: 12px; }
 .loading { padding-top: 30dvh; text-align: center; color: var(--muted); font-weight: 600; }
 .dots::after { content: ""; animation: dots 1.2s steps(4) infinite; }
 
@@ -388,8 +389,11 @@ details[open] summary::after { content: "–"; }
 @keyframes slide-in { from { transform: translateX(100%); } to { transform: none; } }
 .pause-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .pause-banner .btn.small { box-shadow: 0 3px 0 var(--red); }
-.best-word { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.best-word { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.best-word + .best-word { border-top: 2px dashed var(--soft); }
+.best-word .grow { display: flex; flex-direction: column; gap: 2px; }
 .best-word strong { font-size: 22px; line-height: 1.2; word-break: break-word; }
+.best-word b { color: var(--ink); }
 .points-row { padding: 6px 0; }
 .points-row .small { color: var(--ink); font-size: 15px; }
 
@@ -429,3 +433,34 @@ details[open] summary::after { content: "–"; }
 .live-votes { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 2px; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; padding: 2px 6px 2px 3px; color: var(--ink); }
 .live-votes .av + .av { margin-left: -8px; }
 .live-votes span { font-weight: 800; font-size: 14px; margin-left: 4px; }
+
+/* Bandeau du haut : nom du jeu et préférences */
+.masthead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; min-height: 36px; }
+.logo-sm { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
+.logo-sm span { background: var(--ink); color: var(--paper); padding: 0 5px 1px; margin-left: 1px; border-radius: 3px; display: inline-block; transform: rotate(-2deg); }
+.toggles { gap: 8px; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; cursor: pointer; user-select: none; }
+.toggle input { appearance: none; -webkit-appearance: none; margin: 0; width: 38px; height: 22px; border-radius: 999px; border: 2px solid var(--ink); background: var(--soft); position: relative; cursor: pointer; flex: none; }
+.toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transition: transform .15s ease; }
+.toggle input:checked { background: var(--green); }
+.toggle input:checked::after { transform: translateX(16px); background: #fff; }
+.toggle input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+
+/* Undercovers en rouge à la révélation */
+.players li.imp, .vb-row.imp { background: color-mix(in srgb, var(--red) 14%, transparent); border-radius: 12px; padding-left: 8px; padding-right: 8px; margin: 0 -8px; }
+.words .w-imp { border-color: var(--red); background: color-mix(in srgb, var(--red) 14%, var(--card)); }
+.words .w-imp .small { color: var(--red); font-weight: 700; }
+.imp-name { color: var(--red); }
+.words.mini { gap: 8px; }
+.words.mini div { padding: 8px 10px; border-width: 2px; }
+.words.mini strong { font-size: 16px; }
+.best-chip { display: inline-flex; flex-direction: column; align-items: flex-start; height: auto; min-height: 44px; padding: 6px 12px; line-height: 1.2; }
+.best-chip .by { font-size: 12px; font-weight: 600; opacity: .7; }
+.best-chip.imp { border-color: var(--red); }
+.best-chip.imp:not([aria-pressed="true"]) .by { color: var(--red); opacity: 1; }
+
+/* Dépouillement */
+.suspense { text-align: center; padding: 30px 16px; }
+.sus-faces { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+.sus-face { animation: shake .5s ease-in-out infinite; }
+@keyframes shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg) translateY(-2px); } 75% { transform: rotate(7deg); } }

@@ -125,3 +125,29 @@ for (let i = 0; i < 9; i += 3) assert.equal(new Set(seenCats.slice(i, i + 3)).si
 for (let i = 1; i < 9; i++) assert.notEqual(seenCats[i], seenCats[i - 1]);
 assert.equal(G.maxUndercovers(3), 1); assert.equal(G.maxUndercovers(5), 2); assert.equal(G.maxUndercovers(8), 3);
 console.log('OK');
+// mot de la manche, puis sans vote
+{
+  const e2 = new G.Engine(G.createRoom('WXYZ', mk(0)), WORD_CATEGORIES);
+  for (let i = 1; i < 4; i++) { e2.handle({ type: 'join', ...mk(i), nonce: 1 }, now); e2.handle(act('p' + i, 'ready', { ready: true }), now); }
+  e2.handle(act('p0', 'settings', { settings: { rounds: 3, bestWord: 'round', private: true } }), now);
+  assert.equal(e2.state.settings.private, true);
+  e2.handle(act('p0', 'start'), now);
+  const play = () => { let g = 0; while (e2.state.phase === 'clues' && g++ < 50) e2.handle(act(e2.speaker(), 'clue', { text: 'w' + g }), now); };
+  play();
+  e2.handle(act('p0', 'closeVote'), now);
+  e2.handle(act('p0', 'next'), now);
+  assert.equal(e2.state.phase, 'best');
+  assert.ok(e2.bestCandidates().every((c) => c.round === 1));
+  const c = e2.bestCandidates().find((x) => x.id === 'p1');
+  e2.handle(act('p2', 'bestVote', { key: c.key }), now);
+  e2.handle(act('p0', 'finish'), now);
+  assert.equal(e2.state.phase, 'clues');
+  assert.equal(e2.state.round, 2);
+  assert.equal(e2.state.history[0].best[0].id, 'p1');
+  e2.handle(act('p0', 'settings', { settings: { bestWord: 'off' } }), now);
+  play(); e2.handle(act('p0', 'closeVote'), now); e2.handle(act('p0', 'next'), now);
+  play(); e2.handle(act('p0', 'closeVote'), now); e2.handle(act('p0', 'next'), now);
+  assert.equal(e2.state.phase, 'end');
+  assert.equal(e2.state.archive[0].bestWords.length, 1);
+}
+console.log('OK modes');
