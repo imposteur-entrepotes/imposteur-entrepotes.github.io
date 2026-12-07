@@ -38,6 +38,7 @@
 
   const LEVELS = ["facile", "moyen", "difficile"];
   const VOTE_MODES = ["secret", "live"];
+  const BEST_MODES = ["game", "round", "off"];
 
   // Les salles créées avant les niveaux de difficulté n'ont pas de réglage : tout est permis.
   function levelsOf(settings) {
@@ -71,7 +72,7 @@
         hostId: host.id,
         phase: "lobby",
         deal: 0,
-        settings: { undercovers: 1, categories: ["gaming", "anime", "quotidien", "geo", "nature"], levels: ["facile", "moyen"], voteMode: "secret", clueTime: 30, clueRounds: 2, rounds: 5 },
+        settings: { undercovers: 1, categories: ["gaming", "anime", "quotidien", "geo", "nature"], levels: ["facile", "moyen"], voteMode: "secret", bestWord: "game", private: false, clueTime: 30, clueRounds: 2, rounds: 5 },
         players: [{ id: host.id, name: host.name, avatar: host.avatar, ready: true, online: true }],
         scores: {},
         acks: {},
@@ -214,7 +215,7 @@
           return this.nextRound(now);
         case "finish":
           if (!isHost || st.phase === "lobby" || st.phase === "end") return false;
-          if (st.phase === "best") this.resolveBest();
+          if (st.phase === "best") this.resolveBest(now);
           else this.endGame();
           return true;
         case "skipTurn":
@@ -254,6 +255,8 @@
       if (ROUND_CHOICES.includes(input.rounds)) s.rounds = input.rounds;
       if (Array.isArray(input.levels)) s.levels = LEVELS.filter((l) => input.levels.includes(l));
       if (VOTE_MODES.includes(input.voteMode)) s.voteMode = input.voteMode;
+      if (BEST_MODES.includes(input.bestWord)) s.bestWord = input.bestWord;
+      if (typeof input.private === "boolean") s.private = input.private;
       this.syncLiveVotes();
       return true;
     }
@@ -358,6 +361,8 @@
       st.round = 0;
       st.outcome = null;
       st.best = null;
+      st.bestWords = [];
+      st.bestDoneRound = 0;
       this.startRound(now);
       return true;
     }
@@ -550,33 +555,49 @@
     }
 
     nextRound(now) {
-      if (this.state.round >= this.state.settings.rounds || this.state.players.length < MIN_PLAYERS) {
-        this.endGame();
-        return true;
+      const st = this.state;
+      const last = st.round >= st.settings.rounds || st.players.length < MIN_PLAYERS;
+      if (st.settings.bestWord === "round" && st.bestDoneRound !== st.round && st.history.length) {
+        st.bestDoneRound = st.round;
+        if (this.startBest("round", [st.history.length - 1], last ? "end" : "next")) return true;
       }
-      this.startRound(now);
+      if (last) this.endGame();
+      else this.startRound(now);
       return true;
     }
 
     bestCandidates() {
+      const st = this.state;
+      const only = st.best && st.best.rounds;
       const list = [];
-      (this.state.history || []).forEach((r, ri) => (r.clues || []).forEach((c, ci) => {
-        if (c.text != null) list.push({ key: ri + "." + ci, id: c.id, text: c.text, round: r.round });
-      }));
+      (st.history || []).forEach((r, ri) => {
+        if (only && !only.includes(ri)) return;
+        (r.clues || []).forEach((c, ci) => {
+          if (c.text != null) list.push({ key: ri + "." + ci, id: c.id, text: c.text, round: r.round, ri });
+        });
+      });
       return list;
     }
 
-    // Avant le classement final : chacun vote pour le meilleur indice de la partie, hors des siens.
-    endGame() {
+    // Vote du meilleur indice, hors des siens : sur toute la partie ou sur la manche qui vient de finir.
+    startBest(scope, rounds, then) {
       const st = this.state;
+      st.best = { voted: {}, result: null, scope, rounds, then };
       const authors = new Set(this.bestCandidates().map((c) => c.id));
-      if (authors.size < 2 || st.players.length < 2) { this.finishGame(); return; }
+      if (authors.size < 2 || st.players.length < 2) { st.best = null; return false; }
       st.phase = "best";
       st.paused = false;
-      st.best = { voted: {}, result: null };
       this.secret.bestVotes = {};
       this.secret.deadline = null;
       st.turnLeft = null;
+      return true;
+    }
+
+    endGame() {
+      const st = this.state;
+      const mode = st.settings.bestWord || "game";
+      if (mode === "game" && this.startBest("game", null, "end")) return;
+      this.finishGame();
     }
 
     castBestVote(action) {
@@ -589,7 +610,7 @@
       return true;
     }
 
-    resolveBest() {
+    resolveBest(now) {
       const st = this.state;
       const cands = this.bestCandidates();
       const tally = {};
@@ -602,9 +623,22 @@
       }
       for (const [id, pts] of Object.entries(gains)) st.scores[id] = (st.scores[id] || 0) + pts;
       const top = Math.max(0, ...Object.values(tally));
-      const winners = top ? cands.filter((c) => tally[c.key] === top).map((c) => ({ id: c.id, text: c.text, round: c.round, votes: top })) : [];
-      st.best = { voted: st.best ? st.best.voted : {}, result: { tally, gains, winners } };
-      this.finishGame();
+      const scope = st.best ? st.best.scope : "game";
+      const winners = top ? cands.filter((c) => tally[c.key] === top).map((c) => ({ id: c.id, text: c.text, round: c.round, votes: top, scope })) : [];
+      if (!st.bestWords) st.bestWords = [];
+      st.bestWords.push(...winners);
+      if (scope === "round") {
+        const r = st.history[st.best.rounds[0]];
+        if (r) r.best = winners;
+        if (winners.length) {
+          const p = this.player(winners[0].id);
+          this.notify(`Mot de la manche : « ${winners.map((w) => w.text).join(" », « ")} »${winners.length === 1 && p ? ", de " + p.name : ""}.`);
+        }
+      }
+      const then = st.best ? st.best.then : "end";
+      st.best = { voted: st.best ? st.best.voted : {}, result: { tally, gains, winners }, scope };
+      if (then === "next") this.startRound(now);
+      else this.finishGame();
     }
 
     finishGame() {
@@ -615,7 +649,7 @@
         st.history.forEach((r) => Object.assign(names, r.names));
         st.players.forEach((p) => { names[p.id] = p.name; });
         if (!st.archive) st.archive = [];
-        st.archive.unshift({ id: st.code + "-" + (st.startedAt || Date.now()), startedAt: st.startedAt || null, endedAt: Date.now(), scores: { ...st.scores }, names, rounds: st.history, bestWords: st.best && st.best.result ? st.best.result.winners : [] });
+        st.archive.unshift({ id: st.code + "-" + (st.startedAt || Date.now()), startedAt: st.startedAt || null, endedAt: Date.now(), scores: { ...st.scores }, names, rounds: st.history, bestWords: st.bestWords || [] });
         st.archive = st.archive.slice(0, MAX_ARCHIVE);
       }
       st.phase = "end";
@@ -660,7 +694,7 @@
     }
   }
 
-  const api = { Engine, createRoom, setupProblem, maxUndercovers, levelsOf, pairsOf, LEVELS, POINTS, POINTS_MAX, pointsOf, ROUND_CHOICES, MIN_PLAYERS, MAX_PLAYERS, CLUE_MAX };
+  const api = { Engine, createRoom, setupProblem, maxUndercovers, levelsOf, pairsOf, LEVELS, BEST_MODES, POINTS, POINTS_MAX, pointsOf, ROUND_CHOICES, MIN_PLAYERS, MAX_PLAYERS, CLUE_MAX };
   if (typeof module !== "undefined") module.exports = api;
   root.Game = api;
 })(typeof window !== "undefined" ? window : globalThis);
