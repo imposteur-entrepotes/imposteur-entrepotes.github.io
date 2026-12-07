@@ -4,6 +4,7 @@
   const $toast = document.getElementById("toast");
   const CATS = window.WORD_CATEGORIES;
   const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const LEVELS = window.WORD_LEVELS;
   const CLUE_TIMES = [15, 20, 30, 45, 60, 90, 120, 0];
   const ROLE_LABEL = { civil: "Civil", undercover: "Undercover", mrwhite: "Mr White" };
 
@@ -22,9 +23,52 @@
   const saveMe = () => store.set(meKey, me);
   saveMe();
 
+  // ---------- Préférences : thème et son ----------
+  const PREFS_KEY = "ucv:prefs";
+  const prefs = { theme: null, sound: true, ...(store.get(PREFS_KEY) || {}) };
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  function isDark() { return prefs.theme ? prefs.theme === "dark" : darkQuery.matches; }
+  function applyTheme() {
+    const dark = isDark();
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#18171C" : "#F3EEE4";
+  }
+  applyTheme();
+  darkQuery.addEventListener("change", () => { if (!prefs.theme) { applyTheme(); render(); } });
+
+  // Les navigateurs ne jouent un son qu'après un premier geste de l'utilisateur.
+  let audio = null;
+  document.addEventListener("pointerdown", () => {
+    if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; } }
+    if (audio.state === "suspended") audio.resume();
+  }, { capture: true });
+  const SOUNDS = {
+    round: [[523, 0.16], [659, 0.16], [784, 0.32]],
+    word: [[988, 0.08], [1319, 0.16]],
+    dead: [[392, 0.18], [330, 0.18], [247, 0.45]]
+  };
+  function play(name) {
+    if (!prefs.sound || !audio || audio.state !== "running") return;
+    let t = audio.currentTime;
+    for (const [freq, dur] of SOUNDS[name]) {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+      t += dur * 0.7;
+    }
+  }
+
   // ---------- Utilitaires d'affichage ----------
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const avatar = (a, cls = "") => `<div class="av ${cls}">${Avatar.svg(a)}</div>`;
+  const fold = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const avatar = (a, cls = "", dead = false) => `<div class="av ${cls}${dead ? " dead" : ""}">${Avatar.svg(a, dead)}</div>`;
   let toastTimer;
   function toast(text) {
     $toast.textContent = text;
@@ -38,7 +82,7 @@
   let nonce = Date.now();
   let pending = [];
   let lastNotice = 0;
-  let ui = { voteConfirm: false, finishConfirm: false, revealWord: false, seenDeal: 0 };
+  let ui = { voteConfirm: false, finishConfirm: false, revealWord: false, seenDeal: 0, seenReveal: 0, catSearch: "" };
 
   function parseHash() {
     const m = location.hash.replace("#", "").toUpperCase().match(/^([A-Z]{4})(?:\.(\d))?$/);
@@ -275,12 +319,16 @@
     });
     updateTimer();
     maybeShowSecret();
+    if (room && room.state && room.state.phase === "reveal" && ui.seenReveal !== room.state.deal) {
+      ui.seenReveal = room.state.deal;
+      if (room.state.outcome.designated.length) play("dead");
+    }
   }
 
   function homeView() {
     const hash = parseHash();
     return `
-      <h1 class="logo">Under<span>cover</span></h1>
+      <h1 class="logo">Impos<span>tueur</span></h1>
       <p class="tagline">Le jeu du mot secret, entre potes, chacun sur son téléphone.</p>
       <div class="card profile-card">
         ${avatar(me.avatar, "md")}
@@ -296,6 +344,7 @@
         <button class="btn dark" type="submit">Rejoindre</button>
       </form>
       ${localArchive().length ? `<button class="btn block mt" data-act="history">Historique de mes parties (${localArchive().length})</button>` : ""}
+      ${prefsRow()}
       <div class="card flat mt">
         <details>
           <summary>Comment on joue</summary>
@@ -310,9 +359,16 @@
       </div>`;
   }
 
+  function prefsRow() {
+    return `<div class="row prefs mt">
+      <button class="btn small" data-act="theme">${isDark() ? "Thème clair" : "Thème sombre"}</button>
+      <button class="btn small" data-act="sound">${prefs.sound ? "Son activé" : "Son coupé"}</button>
+    </div>`;
+  }
+
   function closedView() {
     return `
-      <h1 class="logo">Under<span>cover</span></h1>
+      <h1 class="logo">Impos<span>tueur</span></h1>
       <div class="card"><h2>Salle fermée</h2><p class="sub">L'hôte a fermé la salle ${esc(room.code)}.</p>
       <button class="btn block" data-act="home">Retour à l'accueil</button></div>`;
   }
@@ -354,7 +410,7 @@
         ${host && p.id !== me.id ? `<button class="icon-btn" data-kick="${esc(p.id)}" aria-label="Retirer ${esc(p.name)}">✕</button>` : ""}
       </li>`).join("");
 
-    const problem = Game.setupProblem(st);
+    const problem = Game.setupProblem(st, CATS);
     const dock = host
       ? `<button class="btn primary block" data-act="start" ${problem ? "disabled" : ""}>Lancer la partie</button>
          <div class="hint">${problem ? esc(problem) : "Tout le monde est prêt."}</div>`
@@ -372,9 +428,10 @@
       <div class="card">
         <h3>${st.players.length} joueur${st.players.length > 1 ? "s" : ""}</h3>
         <ul class="players">${players}</ul>
-        <div class="row mt" style="justify-content:space-between">
+        <div class="row wrap mt" style="justify-content:space-between">
           <button class="link" data-act="profile">Modifier mon avatar</button>
           <button class="link" data-act="history">Historique</button>
+          <button class="link" data-act="theme">${isDark() ? "Thème clair" : "Thème sombre"}</button>
           <button class="link muted" data-act="leave">${host ? "Fermer la salle" : "Quitter"}</button>
         </div>
       </div>
@@ -383,26 +440,53 @@
   }
 
   function settingsView(st, host) {
-    const s = st.settings;
-    const dis = host ? "" : "disabled";
-    const maxU = Game.maxUndercovers(Math.max(st.players.length, Game.MIN_PLAYERS));
-    const times = CLUE_TIMES.map((t) => `<button class="chip" data-time="${t}" aria-pressed="${s.clueTime === t}" ${dis}>${t === 0 ? "Illimité" : t >= 60 && t % 60 === 0 ? t / 60 + " min" : t + " s"}</button>`).join("");
-    const passes = [1, 2, 3, 4].map((n) => `<button class="chip" data-passes="${n}" aria-pressed="${s.clueRounds === n}" ${dis}>${n}</button>`).join("");
-    const manches = Game.ROUND_CHOICES.map((n) => `<button class="chip" data-manches="${n}" aria-pressed="${s.rounds === n}" ${dis}>${n}</button>`).join("");
-    const allOn = s.categories.length === CATS.length;
-    const cats = CATS.map((c) => `<button class="chip" data-cat="${c.id}" aria-pressed="${s.categories.includes(c.id)}" ${dis}>${esc(c.label)}<span class="count">${c.pairs.length}</span></button>`).join("");
-    const pairCount = CATS.filter((c) => s.categories.includes(c.id)).reduce((n, c) => n + c.pairs.length, 0);
     return `
       <div class="card">
         <h3>Réglages${host ? "" : " de l'hôte"}</h3>
+        ${settingBlocks(st, host, "lobby")}
+        <div class="setting">
+          <div class="setting-head"><div><strong>Barème</strong><div class="small">Modifiable aussi en pleine partie, depuis le menu de l'hôte.</div></div></div>
+          ${pointsEditor(st, host)}
+        </div>
+      </div>`;
+  }
+
+  function pairCount(c, levels) {
+    return levels.reduce((n, l) => n + (c[l] || []).length, 0);
+  }
+
+  function catsMarkup(st, host) {
+    const s = st.settings;
+    const levels = Game.levelsOf(s);
+    const q = fold(ui.catSearch.trim());
+    const dis = host ? "" : "disabled";
+    return CATS.map((c) => `<button class="chip" data-cat="${c.id}" data-label="${esc(fold(c.label))}" aria-pressed="${s.categories.includes(c.id)}" ${dis} ${q && !fold(c.label).includes(q) ? "hidden" : ""}>${esc(c.label)}<span class="count">${pairCount(c, levels)}</span></button>`).join("");
+  }
+
+  // Les mêmes réglages servent au salon et au menu de l'hôte en pleine partie.
+  function settingBlocks(st, host, where) {
+    const s = st.settings;
+    const dis = host ? "" : "disabled";
+    const inGame = where === "panel";
+    const maxU = Game.maxUndercovers(Math.max(st.players.length, Game.MIN_PLAYERS));
+    const levels = Game.levelsOf(s);
+    const voteMode = s.voteMode || "secret";
+    const times = CLUE_TIMES.map((t) => `<button class="chip" data-time="${t}" aria-pressed="${s.clueTime === t}" ${dis}>${t === 0 ? "Illimité" : t >= 60 && t % 60 === 0 ? t / 60 + " min" : t + " s"}</button>`).join("");
+    const passes = [1, 2, 3, 4].map((n) => `<button class="chip" data-passes="${n}" aria-pressed="${s.clueRounds === n}" ${dis}>${n}</button>`).join("");
+    const manches = Game.ROUND_CHOICES.map((n) => `<button class="chip" data-manches="${n}" aria-pressed="${s.rounds === n}" ${dis || (inGame && n < st.round ? "disabled" : "")}>${n}</button>`).join("");
+    const lv = LEVELS.map((l) => `<button class="chip" data-level="${l.id}" aria-pressed="${levels.includes(l.id)}" ${dis}>${l.label}</button>`).join("");
+    const modes = [["secret", "Anonyme"], ["live", "En direct"]].map(([id, label]) => `<button class="chip" data-votemode="${id}" aria-pressed="${voteMode === id}" ${dis}>${label}</button>`).join("");
+    const allOn = s.categories.length === CATS.length;
+    const total = CATS.filter((c) => s.categories.includes(c.id)).reduce((n, c) => n + pairCount(c, levels), 0);
+    return `
         <div class="setting">
           <div class="setting-head only">
-            <div><strong>Undercovers</strong><div class="small">Ils ont un mot proche du tien.</div></div>
+            <div><strong>Undercovers</strong><div class="small">Ils ont un mot proche du tien.${inGame ? " Compte à la prochaine manche." : ""}</div></div>
             ${host ? `<div class="stepper"><button data-under="-1" ${s.undercovers <= 1 ? "disabled" : ""} aria-label="Un de moins">−</button><span>${s.undercovers}</span><button data-under="1" ${s.undercovers >= maxU ? "disabled" : ""} aria-label="Un de plus">+</button></div>` : `<strong>${s.undercovers}</strong>`}
           </div>
         </div>
         <div class="setting">
-          <div class="setting-head"><div><strong>Temps pour donner son indice</strong><div class="small">Par joueur, à chaque passage.</div></div></div>
+          <div class="setting-head"><div><strong>Temps pour donner son indice</strong><div class="small">${inGame ? "Compte dès le prochain tour." : "Par joueur, à chaque passage."}</div></div></div>
           <div class="chips">${times}</div>
         </div>
         <div class="setting">
@@ -414,18 +498,69 @@
           <div class="chips">${manches}</div>
         </div>
         <div class="setting">
-          <div class="setting-head">
-            <div><strong>Thèmes</strong><div class="small">${pairCount} paires de mots en jeu.</div></div>
-            ${host ? `<button class="link" data-act="allcats">${allOn ? "Aucun" : "Tous"}</button>` : ""}
-          </div>
-          <div class="chips">${cats}</div>
+          <div class="setting-head"><div><strong>Vote</strong><div class="small">${voteMode === "live" ? "En direct : tout le monde voit qui vote pour qui, au fil du vote." : "Anonyme : on voit qui a voté, pas pour qui. Tout est révélé à la fin de la manche."}</div></div></div>
+          <div class="chips">${modes}</div>
         </div>
         <div class="setting">
-          <div class="setting-head"><div><strong>Barème</strong><div class="small">Modifiable aussi en pleine partie, depuis le menu de l'hôte.</div></div></div>
-          ${pointsEditor(st, host)}
+          <div class="setting-head"><div><strong>Difficulté des mots</strong><div class="small">Facile : tout le monde connaît. Difficile : pour les connaisseurs.</div></div></div>
+          <div class="chips">${lv}</div>
         </div>
-        <p class="small" style="margin:6px 0 0">Le vote n'a pas de chrono, l'hôte le clôt.</p>
-      </div>`;
+        <div class="setting">
+          <div class="setting-head">
+            <div><strong>Thèmes</strong><div class="small">${total} paires de mots en jeu.</div></div>
+            ${host ? `<button class="link" data-act="allcats">${ui.catSearch.trim() ? "Cocher les résultats" : allOn ? "Aucun" : "Tous"}</button>` : ""}
+          </div>
+          <input id="cat-search-${where}" class="field cat-search" type="search" autocomplete="off" placeholder="Chercher un thème" value="${esc(ui.catSearch)}" aria-label="Chercher un thème">
+          <div class="chips mt">${catsMarkup(st, host)}</div>
+        </div>`;
+  }
+
+  function filterCats(root) {
+    const q = fold(ui.catSearch.trim());
+    root.querySelectorAll("[data-cat]").forEach((el) => { el.hidden = !!q && !el.dataset.label.includes(q); });
+    const all = root.querySelector('[data-act="allcats"]');
+    if (all && room) all.textContent = q ? "Cocher les résultats" : room.state.settings.categories.length === CATS.length ? "Aucun" : "Tous";
+  }
+
+  function onSearch(e) {
+    if (!e.target.classList.contains("cat-search")) return;
+    ui.catSearch = e.target.value;
+    filterCats(e.currentTarget);
+  }
+  $app.addEventListener("input", onSearch);
+
+  // Partagé entre le salon et le menu de l'hôte. Retourne true si le bouton était un réglage.
+  function settingClick(t) {
+    const st = room && room.state;
+    if (!st || !room.isHost) return false;
+    const d = t.dataset;
+    if (d.pts) changePoints(t);
+    else if (d.under) changeSettings({ undercovers: st.settings.undercovers + Number(d.under) });
+    else if (d.time) changeSettings({ clueTime: Number(d.time) });
+    else if (d.passes) changeSettings({ clueRounds: Number(d.passes) });
+    else if (d.manches) changeSettings({ rounds: Number(d.manches) });
+    else if (d.votemode) changeSettings({ voteMode: d.votemode });
+    else if (d.level) {
+      const set = new Set(Game.levelsOf(st.settings));
+      set.has(d.level) ? set.delete(d.level) : set.add(d.level);
+      changeSettings({ levels: LEVELS.map((l) => l.id).filter((id) => set.has(id)) });
+    } else if (d.cat) {
+      const set = new Set(st.settings.categories);
+      set.has(d.cat) ? set.delete(d.cat) : set.add(d.cat);
+      changeSettings({ categories: CATS.map((c) => c.id).filter((id) => set.has(id)) });
+    } else if (d.act === "allcats") {
+      const q = fold(ui.catSearch.trim());
+      if (q) {
+        const found = CATS.filter((c) => fold(c.label).includes(q)).map((c) => c.id);
+        const set = new Set(st.settings.categories);
+        const allIn = found.every((id) => set.has(id));
+        found.forEach((id) => (allIn ? set.delete(id) : set.add(id)));
+        changeSettings({ categories: CATS.map((c) => c.id).filter((id) => set.has(id)) });
+      } else {
+        changeSettings({ categories: st.settings.categories.length === CATS.length ? [] : CATS.map((c) => c.id) });
+      }
+    } else return false;
+    return true;
   }
 
   const POINT_LABELS = {
@@ -525,9 +660,13 @@
     const votedCount = voters.filter((p) => st.voted[p.id]).length;
     const canVote = st.order.includes(me.id) && !st.paused;
     const myVote = room.myVote && room.myVote.deal === st.deal ? room.myVote.target : null;
+    const live = st.liveVotes;
     const cards = voters.map((p) => {
       const self = p.id === me.id;
+      const by = live ? Object.keys(live).filter((v) => live[v] === p.id) : [];
+      const pile = by.length ? `<div class="live-votes" title="${by.map((v) => esc(nameOf(st, v))).join(", ")}">${by.slice(0, 3).map((v) => { const vp = st.players.find((x) => x.id === v); return vp ? avatar(vp.avatar, "xs") : ""; }).join("")}<span>${by.length}</span></div>` : "";
       return `<button class="vote-card" data-vote="${esc(p.id)}" aria-pressed="${myVote === p.id}" ${!canVote || self ? "disabled" : ""}>
+        ${pile}
         ${avatar(p.avatar, "md")}
         <div class="pname">${esc(p.name)}${self ? " (toi)" : ""}</div>
         ${clueChips(st, p.id)}
@@ -550,9 +689,33 @@
           <h3 style="margin:0">Ont voté</h3><strong>${votedCount} / ${voters.length}</strong>
         </div>
         <div class="voters mt">${faces}</div>
-        <p class="small" style="margin:10px 0 0">Pas de chrono : c'est l'hôte qui clôt le vote.</p>
+        <p class="small" style="margin:10px 0 0">${live ? "Vote en direct : chacun voit qui vote pour qui." : "Vote anonyme : les votes sont révélés à la fin de la manche."} C'est l'hôte qui clôt le vote.</p>
       </div>
       <div class="dock"><div class="dock-inner">${dock}</div></div>`;
+  }
+
+  // Qui a voté pour qui : une ligne par joueur visé, avec ses votants.
+  function voteBoard(ids, votes, opts) {
+    const { nameFor, avatarFor, roles, designated } = opts;
+    const tally = {};
+    for (const target of Object.values(votes || {})) tally[target] = (tally[target] || 0) + 1;
+    const targets = ids.filter((id) => tally[id]).sort((a, b) => tally[b] - tally[a]);
+    const face = (id, cls, dead) => { const a = avatarFor(id); return a ? avatar(a, cls, dead) : ""; };
+    const rows = targets.map((id) => {
+      const by = ids.filter((v) => votes[v] === id);
+      const out = (designated || []).includes(id);
+      return `<li class="vb-row${out ? " out" : ""}">
+        ${face(id, "md", out)}
+        <div class="grow">
+          <div class="pname">${esc(nameFor(id))} ${roles && roles[id] ? `<span class="tag ${roles[id]}">${ROLE_LABEL[roles[id]]}</span>` : ""}</div>
+          <div class="vb-voters">${by.map((v) => `<span class="vb-voter">${face(v, "xs")}${esc(nameFor(v))}</span>`).join("")}</div>
+        </div>
+        <strong class="vb-count">${tally[id]}<span>vote${tally[id] > 1 ? "s" : ""}</span></strong>
+      </li>`;
+    }).join("");
+    const abstain = ids.filter((id) => !votes || !votes[id]);
+    return `<ul class="vote-board">${rows || `<li class="small">Personne n'a voté.</li>`}</ul>
+      ${abstain.length ? `<p class="small mt">${abstain.length > 1 ? "N'ont" : "N'a"} pas voté : ${abstain.map((id) => esc(nameFor(id))).join(", ")}.</p>` : ""}`;
   }
 
   function revealView(st) {
@@ -564,18 +727,19 @@
     const who = designated.length
       ? `Le groupe a désigné ${designated.map(esc).join(" et ")}.`
       : "Aucun vote cette manche.";
-    const rows = st.order.map((id) => {
+    const graves = out.designated.map((id) => {
       const p = st.players.find((x) => x.id === id);
+      return `<div class="grave">${avatar(p ? p.avatar : null, "lg", true)}<span class="small">${esc(nameOf(st, id))} · ${ROLE_LABEL[out.roles[id]]}</span></div>`;
+    }).join("");
+    const avatarOf = (id) => { const p = st.players.find((x) => x.id === id); return p ? p.avatar : null; };
+    const rows = st.order.map((id) => {
       const role = out.roles[id];
-      const target = out.votes[id];
       const gain = out.gains[id] || 0;
-      const votesFor = out.tally[id] || 0;
       return `<li>
-        ${avatar(p ? p.avatar : null, "sm")}
+        ${avatar(avatarOf(id), "sm", out.designated.includes(id))}
         <div class="grow">
           <div class="pname">${esc(nameOf(st, id))}</div>
           ${clueChips(st, id)}
-          <div class="small">${target ? "a voté " + esc(nameOf(st, target)) : "n'a pas voté"}${votesFor ? ` · ${votesFor} vote${votesFor > 1 ? "s" : ""} reçu${votesFor > 1 ? "s" : ""}` : ""}</div>
         </div>
         <span class="tag ${role}">${ROLE_LABEL[role]}</span>
         <span class="gain ${gain ? "" : "zero"}">+${gain}</span>
@@ -589,6 +753,7 @@
     return `
       <div class="topbar"><div><div class="round">Manche ${st.round} sur ${st.settings.rounds}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div>${hostMenuButton()}</div>
       <div class="card reveal">
+        ${graves ? `<div class="graves">${graves}</div>` : ""}
         <h2>${headline}</h2>
         <p class="sub">${who}</p>
         <div class="words mt">
@@ -596,7 +761,8 @@
           <div><span class="small">Mot des undercovers</span><strong>${esc(out.words.undercover)}</strong></div>
         </div>
       </div>
-      <div class="card"><h3>Indices, votes et points</h3><ul class="players">${rows}</ul></div>
+      <div class="card"><h3>Qui a voté pour qui</h3>${voteBoard(st.order, out.votes, { nameFor: (id) => nameOf(st, id), avatarFor: avatarOf, roles: out.roles, designated: out.designated })}</div>
+      <div class="card"><h3>Indices et points</h3><ul class="players">${rows}</ul></div>
       ${scoreboard(st, out.gains)}
       <button class="link" data-act="history">Voir les manches précédentes</button>
       <div class="dock"><div class="dock-inner">${action}</div></div>`;
@@ -718,8 +884,13 @@
     ui.revealWord = false;
     const content = `<h3>Manche ${st.round} · ton mot secret</h3><div class="big"><span class="redacted" id="redacted">${esc(w.word)}</span></div><p class="sub">Touche le bandeau pour le lire. Personne ne sait s'il est civil ou undercover, toi non plus.</p>`;
     openSheet(`<div class="secret-card">${content}<button class="btn primary block mt" data-sheet="close">C'est noté</button></div>`);
+    play("round");
     const red = document.getElementById("redacted");
-    if (red) red.addEventListener("click", () => { red.style.color = "var(--paper)"; });
+    if (red) red.addEventListener("click", () => {
+      if (red.classList.contains("shown")) return;
+      red.classList.add("shown");
+      play("word");
+    });
   }
 
   // ---------- Historique ----------
@@ -743,26 +914,29 @@
   }
 
   function roundBlock(r, open) {
-    const nm = (id) => esc((r.names && r.names[id]) || "?");
+    const nameFor = (id) => (r.names && r.names[id]) || "?";
+    const avatarFor = (id) => (r.avatars ? r.avatars[id] : null);
     const ids = Object.keys(r.roles || {});
     const rows = ids.map((id) => `
       <li>
         <div class="grow">
-          <div class="pname">${nm(id)}</div>
+          <div class="pname">${esc(nameFor(id))}</div>
           ${r.clues ? `<div class="clues">${r.clues.filter((c) => c.id === id).map((c) => c.text == null ? `<span class="clue none">pas d'indice</span>` : `<span class="clue">${esc(c.text)}</span>`).join("")}</div>` : ""}
-          <div class="small">${r.votes && r.votes[id] ? "a voté " + nm(r.votes[id]) : "n'a pas voté"}${(r.designated || []).includes(id) ? " · désigné" : ""}</div>
         </div>
         <span class="tag ${r.roles[id]}">${ROLE_LABEL[r.roles[id]] || ""}</span>
         <span class="gain ${r.gains && r.gains[id] ? "" : "zero"}">+${(r.gains && r.gains[id]) || 0}</span>
       </li>`).join("");
     // Parties archivées avant le retrait de Mr White.
     const guess = r.guess && r.guess.text != null
-      ? `<p class="small">Mr White (${nm(r.guess.id)}) a tenté « ${esc(r.guess.text)} » : ${r.guess.correct ? "trouvé" : "raté"}.</p>` : "";
+      ? `<p class="small">Mr White (${esc(nameFor(r.guess.id))}) a tenté « ${esc(r.guess.text)} » : ${r.guess.correct ? "trouvé" : "raté"}.</p>` : "";
     return `<details class="round-block" ${open ? "open" : ""}>
       <summary><span>Manche ${r.round} · ${esc(r.category || "")}</span><span class="small">${esc(r.words ? r.words.civil : "")} / ${esc(r.words ? r.words.undercover : "")}</span></summary>
       <div class="round-body">
         <p class="small">Civils : <strong>${esc(r.words ? r.words.civil : "")}</strong> · Undercovers : <strong>${esc(r.words ? r.words.undercover : "")}</strong></p>
         ${guess}
+        <h3 class="mt">Qui a voté pour qui</h3>
+        ${voteBoard(ids, r.votes || {}, { nameFor, avatarFor, roles: r.roles, designated: r.designated })}
+        <h3 class="mt">Indices et points</h3>
         <ul class="players">${rows}</ul>
       </div>
     </details>`;
@@ -815,6 +989,9 @@
       <h3 class="mt">Faire rejouer</h3>
       <p class="small">Le joueur refait son dernier indice${st.phase === "vote" ? ", puis le vote reprend de zéro" : ""}.</p>
       <div class="chips">${redo || `<span class="small">${st.replay ? "Un joueur refait déjà son indice." : "Personne n'a encore donné d'indice."}</span>`}</div>` : "";
+    const prev = $sheet.querySelector("[data-hostpanel]") ? $sheet.querySelector(".sheet").scrollTop : 0;
+    const active = document.activeElement && document.activeElement.id === "cat-search-panel" ? document.activeElement : null;
+    const caret = active ? [active.selectionStart, active.selectionEnd] : null;
     openSheet(`
       <div data-hostpanel="1">
         <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Menu de l'hôte</h2><button class="btn small" data-sheet="close">Fermer</button></div>
@@ -823,6 +1000,9 @@
           ${speaker && speaker.id !== me.id ? `<button class="btn block" data-host="skip">Passer le tour de ${esc(speaker.name)}</button>` : ""}
         </div>
         ${redoBlock}
+        <h3 class="mt">Réglages de la partie</h3>
+        <p class="small">Les changements valent pour la suite de la partie.</p>
+        ${settingBlocks(st, true, "panel")}
         <h3 class="mt">Barème</h3>
         <p class="small">S'applique aux prochains décomptes.</p>
         ${pointsEditor(st, true)}
@@ -833,6 +1013,12 @@
         </div>
         <p class="small mt">Terminer garde les manches finies, passe au vote du mot de la partie puis au classement. Annuler renvoie tout le monde au salon sans enregistrer la partie.</p>
       </div>`, false, "drawer");
+    $sheet.querySelector(".sheet").scrollTop = prev;
+    if (active) {
+      const el = document.getElementById("cat-search-panel");
+      el.focus();
+      try { el.setSelectionRange(caret[0], caret[1]); } catch (e) { /* type sans sélection */ }
+    }
   }
 
   function hostAction(t) {
@@ -906,13 +1092,21 @@
   }
   function closeSheet() { $sheet.innerHTML = ""; }
 
-  $sheet.addEventListener("input", (e) => { if (e.target.id === "name-input" && draft) draft.name = e.target.value; });
+  $sheet.addEventListener("input", (e) => {
+    if (e.target.id === "name-input" && draft) draft.name = e.target.value;
+    onSearch(e);
+  });
+  // Sélectionner du texte en glissant jusqu'au fond produit un clic sur le fond : on ne ferme
+  // que si l'appui a aussi commencé sur le fond.
+  let pressedBackdrop = false;
+  $sheet.addEventListener("pointerdown", (e) => { pressedBackdrop = e.target.dataset && e.target.dataset.sheet === "backdrop"; });
   $sheet.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-opt],[data-sheet],[data-host],[data-pts]");
+    const btn = e.target.closest("button");
+    if (btn && !btn.disabled && !btn.dataset.host && !btn.dataset.opt && !btn.dataset.sheet && settingClick(btn)) return;
+    const t = e.target.closest("[data-opt],[data-sheet],[data-host]");
     if (!t) return;
-    if (t.dataset.pts) { if (!t.disabled) changePoints(t); return; }
     if (t.dataset.host) return hostAction(t);
-    if (t.dataset.sheet === "backdrop" && e.target !== t) return;
+    if (t.dataset.sheet === "backdrop" && (e.target !== t || !pressedBackdrop)) return;
     if (t.dataset.sheet === "backdrop" && $sheet.querySelector("[data-profile]") && !me.name) return;
     if (t.dataset.sheet) { closeSheet(); return; }
     const opt = t.dataset.opt;
@@ -929,7 +1123,7 @@
   async function share() {
     const url = shareUrl();
     if (navigator.share) {
-      try { await navigator.share({ title: "Undercover", text: `Rejoins ma salle Undercover, code ${room.code}`, url }); return; } catch (e) { if (e.name === "AbortError") return; }
+      try { await navigator.share({ title: "Impostueur", text: `Rejoins ma salle Impostueur, code ${room.code}`, url }); return; } catch (e) { if (e.name === "AbortError") return; }
     }
     try { await navigator.clipboard.writeText(url); toast("Lien copié, envoie-le à tes potes."); }
     catch (e) { prompt("Copie ce lien :", url); }
@@ -942,6 +1136,9 @@
     const act = t.dataset.act;
     if (act !== "closevote" && act !== "closebest") ui.voteConfirm = false;
     if (act !== "finish") ui.finishConfirm = false;
+    if (act === "theme") { prefs.theme = isDark() ? "light" : "dark"; store.set(PREFS_KEY, prefs); applyTheme(); return render(); }
+    if (act === "sound") { prefs.sound = !prefs.sound; store.set(PREFS_KEY, prefs); return render(); }
+    if (settingClick(t)) return;
     if (act === "profile") return openProfile();
     if (act === "history") return openHistory();
     if (act === "create") return createRoom();
@@ -951,7 +1148,6 @@
     if (act === "ready") return send("ready", { ready: !st.players.find((p) => p.id === me.id).ready });
     if (act === "start") return send("start");
     if (act === "rejoin") { room.wasIn = false; send("join", { name: me.name, avatar: me.avatar }); return render(); }
-    if (act === "allcats") return changeSettings({ categories: st.settings.categories.length === CATS.length ? [] : CATS.map((c) => c.id) });
     if (act === "toggleword") { ui.revealWord = !ui.revealWord; return render(); }
     if (act === "skip") return send("skipTurn");
     if (act === "closevote") {
@@ -975,16 +1171,6 @@
       return send("finish");
     }
     if (act === "replay") return send("lobby");
-    if (t.dataset.pts) return changePoints(t);
-    if (t.dataset.under) return changeSettings({ undercovers: st.settings.undercovers + Number(t.dataset.under) });
-    if (t.dataset.time) return changeSettings({ clueTime: Number(t.dataset.time) });
-    if (t.dataset.passes) return changeSettings({ clueRounds: Number(t.dataset.passes) });
-    if (t.dataset.manches) return changeSettings({ rounds: Number(t.dataset.manches) });
-    if (t.dataset.cat) {
-      const set = new Set(st.settings.categories);
-      set.has(t.dataset.cat) ? set.delete(t.dataset.cat) : set.add(t.dataset.cat);
-      return changeSettings({ categories: CATS.map((c) => c.id).filter((id) => set.has(id)) });
-    }
     if (t.dataset.kick) {
       const p = st.players.find((x) => x.id === t.dataset.kick);
       if (p && confirm(`Retirer ${p.name} de la salle ?`)) send("kick", { target: p.id });

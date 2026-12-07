@@ -36,13 +36,29 @@
     return u;
   }
 
-  function setupProblem(state) {
+  const LEVELS = ["facile", "moyen", "difficile"];
+  const VOTE_MODES = ["secret", "live"];
+
+  // Les salles créées avant les niveaux de difficulté n'ont pas de réglage : tout est permis.
+  function levelsOf(settings) {
+    return settings && Array.isArray(settings.levels) ? settings.levels : LEVELS;
+  }
+
+  function pairsOf(cat, levels) {
+    const list = [];
+    for (const level of levels) (cat[level] || []).forEach((pair, i) => list.push({ key: cat.id + ":" + level + ":" + i, pair }));
+    return list;
+  }
+
+  function setupProblem(state, words) {
     const n = state.players.length;
     const s = state.settings;
     if (n < MIN_PLAYERS) return `Il faut au moins ${MIN_PLAYERS} joueurs.`;
     const max = maxUndercovers(n);
     if (s.undercovers > max) return `Avec ${n} joueurs, ${max} undercover${max > 1 ? "s" : ""} maximum.`;
     if (!s.categories.length) return "Choisis au moins un thème.";
+    if (!levelsOf(s).length) return "Choisis au moins un niveau de difficulté.";
+    if (words && !words.some((c) => s.categories.includes(c.id) && pairsOf(c, levelsOf(s)).length)) return "Aucune paire de mots pour ces thèmes à ces niveaux.";
     const notReady = state.players.filter((p) => p.id !== state.hostId && !p.ready);
     if (notReady.length) return notReady.length === 1 ? `${notReady[0].name} n'est pas prêt.` : `${notReady.length} joueurs ne sont pas prêts.`;
     return null;
@@ -55,7 +71,7 @@
         hostId: host.id,
         phase: "lobby",
         deal: 0,
-        settings: { undercovers: 1, categories: ["gaming", "anime", "quotidien", "geo", "nature"], clueTime: 30, clueRounds: 2, rounds: 5 },
+        settings: { undercovers: 1, categories: ["gaming", "anime", "quotidien", "geo", "nature"], levels: ["facile", "moyen"], voteMode: "secret", clueTime: 30, clueRounds: 2, rounds: 5 },
         players: [{ id: host.id, name: host.name, avatar: host.avatar, ready: true, online: true }],
         scores: {},
         acks: {},
@@ -171,7 +187,8 @@
         case "leave":
           return this.removePlayer(action.id, now);
         case "settings":
-          if (!isHost || st.phase !== "lobby") return false;
+          // En partie, les changements valent pour la suite : prochain tour, prochaine manche, prochain tirage.
+          if (!isHost || !action.settings || typeof action.settings !== "object") return false;
           return this.updateSettings(action.settings);
         case "points":
           if (!isHost) return false;
@@ -235,7 +252,22 @@
       if ([0, 15, 20, 30, 45, 60, 90, 120].includes(input.clueTime)) s.clueTime = input.clueTime;
       if (Number.isInteger(input.clueRounds)) s.clueRounds = Math.max(1, Math.min(4, input.clueRounds));
       if (ROUND_CHOICES.includes(input.rounds)) s.rounds = input.rounds;
+      if (Array.isArray(input.levels)) s.levels = LEVELS.filter((l) => input.levels.includes(l));
+      if (VOTE_MODES.includes(input.voteMode)) s.voteMode = input.voteMode;
+      this.syncLiveVotes();
       return true;
+    }
+
+    // En vote « en direct », chacun voit qui vote pour qui au fil de l'eau.
+    syncLiveVotes() {
+      const st = this.state;
+      st.liveVotes = st.settings.voteMode === "live" && st.phase === "vote" ? { ...this.secret.votes } : null;
+    }
+
+    resetVotes() {
+      this.state.voted = {};
+      this.secret.votes = {};
+      this.syncLiveVotes();
     }
 
     // Modifiable en pleine partie : s'applique aux prochains décomptes.
@@ -270,6 +302,7 @@
       for (const [voter, target] of Object.entries(this.secret.votes)) {
         if (target === id) { delete this.secret.votes[voter]; delete st.voted[voter]; }
       }
+      this.syncLiveVotes();
       if (st.order.length < 2) { this.finishGame(); return true; }
       if (st.phase === "clues") {
         const replaying = st.replay && st.replay.id === id;
@@ -286,7 +319,11 @@
     // Tirer parmi toutes les paires favorisait les gros thèmes.
     pickPair() {
       const sec = this.secret;
-      const cats = this.words.filter((c) => this.state.settings.categories.includes(c.id) && c.pairs.length);
+      const levels = levelsOf(this.state.settings);
+      let cats = this.words.filter((c) => this.state.settings.categories.includes(c.id) && pairsOf(c, levels).length);
+      // Thèmes ou niveaux vidés en pleine partie : on pioche partout plutôt que de bloquer.
+      if (!cats.length) cats = this.words.filter((c) => pairsOf(c, LEVELS).length);
+      const pool = (c) => (pairsOf(c, levels).length ? pairsOf(c, levels) : pairsOf(c, LEVELS));
       sec.catQueue = (sec.catQueue || []).filter((id) => cats.some((c) => c.id === id));
       if (!sec.catQueue.length) {
         const queue = shuffle(cats.map((c) => c.id));
@@ -296,7 +333,8 @@
       const catId = sec.catQueue.shift();
       const cat = cats.find((c) => c.id === catId);
       sec.lastCat = cat.id;
-      const keys = cat.pairs.map((_, i) => cat.id + ":" + i);
+      const entries = pool(cat);
+      const keys = entries.map((e) => e.key);
       let fresh = keys.filter((k) => !sec.usedPairs.includes(k));
       if (!fresh.length) {
         sec.usedPairs = sec.usedPairs.filter((k) => !keys.includes(k));
@@ -304,14 +342,14 @@
       }
       const key = fresh[Math.floor(Math.random() * fresh.length)];
       sec.usedPairs.push(key);
-      const pair = cat.pairs[Number(key.split(":")[1])];
+      const pair = entries.find((e) => e.key === key).pair;
       const flip = Math.random() < 0.5;
       return { civil: flip ? pair[1] : pair[0], undercover: flip ? pair[0] : pair[1], category: cat.label };
     }
 
     start(now) {
       const st = this.state;
-      const problem = setupProblem(st);
+      const problem = setupProblem(st, this.words);
       if (problem) { this.notify(problem); return true; }
       st.scores = {};
       st.players.forEach((p) => { st.scores[p.id] = 0; });
@@ -341,6 +379,7 @@
       st.category = this.secret.words.category;
       st.clues = [];
       st.voted = {};
+      st.liveVotes = null;
       st.outcome = null;
       st.replay = null;
       st.sub = 1;
@@ -398,8 +437,7 @@
           st.turn = 0;
         } else {
           st.phase = "vote";
-          st.voted = {};
-          this.secret.votes = {};
+          this.resetVotes();
           this.secret.deadline = null;
           st.turnLeft = null;
           return;
@@ -422,8 +460,7 @@
         st.phase = "clues";
         st.turn = st.order.length;
         st.sub = st.settings.clueRounds;
-        st.voted = {};
-        this.secret.votes = {};
+        this.resetVotes();
       }
       this.armTurn(now);
       if (st.paused) this.freeze(now);
@@ -461,6 +498,7 @@
       if (st.phase !== "vote" || !this.inRound(action.id) || !this.inRound(action.target) || action.target === action.id) return false;
       this.secret.votes[action.id] = action.target;
       st.voted[action.id] = true;
+      this.syncLiveVotes();
       return true;
     }
 
@@ -472,6 +510,7 @@
       // Tous les ex æquo en tête sont considérés comme désignés par le groupe.
       const designated = top ? Object.keys(tally).filter((id) => tally[id] === top) : [];
       st.outcome = { votes: { ...this.secret.votes }, tally, designated, roles: null, gains: null, words: null };
+      st.liveVotes = null;
       this.scoreRound();
     }
 
@@ -498,11 +537,12 @@
       out.words = { civil: this.secret.words.civil, undercover: this.secret.words.undercover };
       out.impostorsFound = st.order.filter((id) => roles[id] !== "civil").every((id) => out.designated.includes(id));
       const names = {};
-      st.order.forEach((id) => { const p = this.player(id); names[id] = p ? p.name : "?"; });
+      const avatars = {};
+      st.order.forEach((id) => { const p = this.player(id); names[id] = p ? p.name : "?"; if (p) avatars[id] = p.avatar; });
       if (!st.history) st.history = [];
       st.history.push({
         round: st.round, category: st.category, words: out.words, roles: out.roles, votes: out.votes,
-        designated: out.designated, gains, names, clues: st.clues.map((c) => ({ id: c.id, text: c.text }))
+        designated: out.designated, gains, names, avatars, clues: st.clues.map((c) => ({ id: c.id, text: c.text }))
       });
       st.phase = "reveal";
       this.secret.deadline = null;
@@ -620,7 +660,7 @@
     }
   }
 
-  const api = { Engine, createRoom, setupProblem, maxUndercovers, POINTS, POINTS_MAX, pointsOf, ROUND_CHOICES, MIN_PLAYERS, MAX_PLAYERS, CLUE_MAX };
+  const api = { Engine, createRoom, setupProblem, maxUndercovers, levelsOf, pairsOf, LEVELS, POINTS, POINTS_MAX, pointsOf, ROUND_CHOICES, MIN_PLAYERS, MAX_PLAYERS, CLUE_MAX };
   if (typeof module !== "undefined") module.exports = api;
   root.Game = api;
 })(typeof window !== "undefined" ? window : globalThis);

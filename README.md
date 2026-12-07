@@ -1,4 +1,4 @@
-# Undercover
+# Impostueur
 
 Jeu du mot secret entre potes, chacun sur son téléphone. Une personne crée une salle, partage le lien, les autres choisissent pseudo et avatar puis rejoignent.
 
