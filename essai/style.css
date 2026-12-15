@@ -172,7 +172,7 @@ h3 { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: 
 .tag.off { border-style: dashed; color: var(--muted); border-color: var(--muted); }
 .tag.civil { background: var(--blue); color: #fff; }
 .tag.undercover { background: var(--red); color: #fff; }
-.tag.mrwhite { background: var(--card); }
+.tag.mrwhite { background: var(--card); color: var(--ink); }
 .tag.dead { background: var(--soft); color: var(--muted); border-color: var(--muted); }
 
 /* Code de salle */
@@ -464,3 +464,25 @@ details[open] summary::after { content: "–"; }
 .sus-faces { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
 .sus-face { animation: shake .5s ease-in-out infinite; }
 @keyframes shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg) translateY(-2px); } 75% { transform: rotate(7deg); } }
+
+/* Son, invitation, historique partagé */
+.sound-btn { min-width: 74px; }
+.range { width: 100%; accent-color: var(--red); height: 32px; }
+.home-links { gap: 10px; }
+.invite-code { font-size: 44px; font-weight: 800; letter-spacing: .25em; text-align: center; padding: 8px 0; }
+#invite-link { font-size: 14px; }
+.hist-code .code-sm { font-size: 22px; font-weight: 800; letter-spacing: .18em; }
+.round-block .players li { gap: 8px; }
+
+/* Mr White */
+.guess-line { margin: 12px 0 0; font-weight: 700; color: var(--red); }
+.guess-line.ok { color: var(--green); }
+
+/* Titres de fin de partie */
+.awards { display: grid; gap: 10px; }
+.award { display: flex; align-items: center; gap: 10px; padding: 10px; border: 2px solid var(--ink); border-radius: 14px; background: var(--soft); }
+.award-faces { display: flex; }
+.award-faces .av + .av { margin-left: -12px; }
+.award .grow { display: flex; flex-direction: column; min-width: 0; }
+.award-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--red); }
+.setting.picked > .row strong { color: var(--green); }

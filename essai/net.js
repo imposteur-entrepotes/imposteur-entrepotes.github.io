@@ -70,5 +70,23 @@ window.Net = (function () {
     return null;
   }
 
-  return { BROKERS, topic, connectAny, peekState, findRoom };
+  // Dernier message retenu d'un sujet, en essayant chaque broker (sert à l'historique partagé par code).
+  async function readRetained(t, wait) {
+    for (const url of BROKERS) {
+      let client;
+      try { client = await connect(url); } catch (e) { continue; }
+      const text = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), wait);
+        client.on("message", (tp, payload) => {
+          if (tp === t && payload.length) { clearTimeout(timer); resolve(payload.toString()); }
+        });
+        client.subscribe(t, { qos: 1 });
+      });
+      client.end(true);
+      if (text) return text;
+    }
+    return null;
+  }
+
+  return { BROKERS, topic, connectAny, peekState, findRoom, readRetained };
 })();

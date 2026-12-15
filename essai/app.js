@@ -20,12 +20,17 @@
   const seat = new URLSearchParams(location.search).get("seat");
   const meKey = "ucv:me" + (seat ? ":" + seat.replace(/[^a-z0-9]/gi, "").slice(0, 8) : "");
   const me = store.get(meKey) || { id: rand(10), secret: rand(24), name: "", avatar: Avatar.random() };
+  const HIST_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  if (!me.histCode) me.histCode = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => HIST_LETTERS[b % HIST_LETTERS.length]).join("");
   const saveMe = () => store.set(meKey, me);
   saveMe();
 
-  // ---------- Préférences : thème et son ----------
+  // ---------- Préférences : thème et volume ----------
   const PREFS_KEY = "ucv:prefs";
-  const prefs = { theme: null, sound: true, ...(store.get(PREFS_KEY) || {}) };
+  const prefs = { theme: null, volume: 60, ...(store.get(PREFS_KEY) || {}) };
+  // Anciennes préférences : un simple interrupteur du son.
+  if (prefs.sound === false && prefs.volume === 60) prefs.volume = 0;
+  delete prefs.sound;
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   function isDark() { return prefs.theme ? prefs.theme === "dark" : darkQuery.matches; }
   function applyTheme() {
@@ -46,10 +51,12 @@
     round: [[523, 0.16], [659, 0.16], [784, 0.32]],
     word: [[988, 0.08], [1319, 0.16]],
     dead: [[392, 0.18], [330, 0.18], [247, 0.45]],
-    drum: [[110, 0.12], [110, 0.12], [123, 0.12], [110, 0.12], [131, 0.12], [110, 0.12], [147, 0.12], [165, 0.3]]
+    drum: [[110, 0.12], [110, 0.12], [123, 0.12], [110, 0.12], [131, 0.12], [110, 0.12], [147, 0.12], [165, 0.3]],
+    turn: [[784, 0.1], [784, 0.1], [1047, 0.25]]
   };
   function play(name) {
-    if (!prefs.sound || !audio || audio.state !== "running") return;
+    if (!prefs.volume || !audio || audio.state !== "running") return;
+    const peak = 0.4 * prefs.volume / 100;
     let t = audio.currentTime;
     for (const [freq, dur] of SOUNDS[name]) {
       const osc = audio.createOscillator();
@@ -57,7 +64,7 @@
       osc.type = "triangle";
       osc.frequency.value = freq;
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       osc.connect(gain).connect(audio.destination);
       osc.start(t);
@@ -83,7 +90,7 @@
   let nonce = Date.now();
   let pending = [];
   let lastNotice = 0;
-  let ui = { voteConfirm: false, finishConfirm: false, revealWord: false, seenDeal: 0, seenReveal: 0, catSearch: "", suspense: null };
+  let ui = { voteConfirm: false, finishConfirm: false, revealWord: false, seenDeal: 0, seenReveal: 0, catSearch: "", suspense: null, seenTurn: "", histSearch: "", histOther: null };
   const SUSPENSE_MS = 2800;
 
   function parseHash() {
@@ -193,7 +200,7 @@
     if (st && st.turnLeft != null && !st.paused) room.deadline = Date.now() + st.turnLeft;
     else if (room) room.deadline = null;
     // Un peu de suspense entre la clôture du vote et la révélation.
-    if (st && room.prevPhase === "vote" && st.phase === "reveal") {
+    if (st && (room.prevPhase === "vote" || room.prevPhase === "guess") && st.phase === "reveal") {
       ui.suspense = { deal: st.deal, until: Date.now() + SUSPENSE_MS };
       play("drum");
       setTimeout(render, SUSPENSE_MS + 50);
@@ -372,7 +379,7 @@
       ${withLogo ? `<span class="logo-sm">Impos<span>tueur</span></span>` : "<span></span>"}
       <div class="row toggles">
         <label class="toggle"><input type="checkbox" data-pref="theme" ${isDark() ? "checked" : ""}><span>Sombre</span></label>
-        <label class="toggle"><input type="checkbox" data-pref="sound" ${prefs.sound ? "checked" : ""}><span>Son</span></label>
+        <button class="btn small sound-btn" data-act="sound" aria-label="Régler le volume">${prefs.volume ? `Son ${prefs.volume} %` : "Muet"}</button>
       </div>
     </header>`;
   }
@@ -390,6 +397,7 @@
     });
     updateTimer();
     maybeShowSecret();
+    maybeRingTurn();
     if (room && room.state && room.state.phase === "reveal" && !inSuspense() && ui.seenReveal !== room.state.deal) {
       ui.seenReveal = room.state.deal;
       if (room.state.outcome.designated.length) play("dead");
@@ -415,8 +423,10 @@
         <input id="join-code" class="field code grow" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" value="${hash ? hash.code : ""}" aria-label="Code de la salle">
         <button class="btn dark" type="submit">Rejoindre</button>
       </form>
-      ${localArchive().length ? `<button class="btn block mt" data-act="history">Historique de mes parties (${localArchive().length})</button>` : ""}
-      <button class="btn block mt" data-act="rooms">Voir les salles en cours</button>
+      <div class="row mt home-links">
+        <button class="btn grow" data-act="history">Historique${localArchive().length ? ` (${localArchive().length})` : ""}</button>
+        <button class="btn grow" data-act="rooms">Salles en cours</button>
+      </div>
       <div class="card flat mt">
         <details>
           <summary>Comment on joue</summary>
@@ -424,8 +434,9 @@
             <p>Tout le monde reçoit le même mot secret, sauf les <strong>undercovers</strong> qui ont un mot proche. Personne ne sait dans quel camp il est.</p>
             <p>Chacun son tour, donne un indice sur ton mot. Pas trop précis, sinon les imposteurs devinent ; pas trop vague, sinon on te soupçonne.</p>
             <p>Après les indices, tout le monde vote. Pas de chrono : c'est l'hôte qui clôt le vote. Ensuite, on révèle les rôles et on passe à une nouvelle paire de mots : personne n'est éliminé.</p>
-            <p><strong>Les points</strong>, par défaut : un civil qui vote pour un undercover marque 2 points. Un undercover que le groupe ne désigne pas marque 3 points. L'hôte peut changer ce barème.</p>
-            <p>À la fin, chacun vote pour le meilleur indice de la partie, hors des siens : chaque vote reçu rapporte des points à son auteur. Puis le classement final tombe.</p>
+            <p>En option, un <strong>Mr White</strong> n'a aucun mot : il écoute, bluffe, puis tente de deviner le mot des civils après le vote.</p>
+            <p><strong>Les points</strong>, par défaut : un civil qui vote pour un imposteur marque 2 points. Un imposteur que le groupe ne désigne pas marque 3 points. Mr White marque 3 points de plus s'il devine le mot. L'hôte peut changer ce barème.</p>
+            <p>À la fin, chacun vote pour le meilleur indice de la partie (ou un par manche), hors des siens : chaque vote reçu rapporte des points à son auteur. Puis le classement final tombe.</p>
           </div>
         </details>
       </div>`;
@@ -453,7 +464,7 @@
         : `<h2>Partie en cours</h2><p class="sub">Connexion à la salle ${esc(room.code)}. Tu joueras dès la prochaine manche.</p>`;
       return `${offline}<div class="card">${why}<button class="btn block" data-act="leave">Quitter</button></div>`;
     }
-    const view = inSuspense() ? suspenseView : { lobby: lobbyView, clues: cluesView, vote: voteView, reveal: revealView, best: bestView, end: endView }[st.phase];
+    const view = inSuspense() ? suspenseView : { lobby: lobbyView, clues: cluesView, vote: voteView, guess: guessView, reveal: revealView, best: bestView, end: endView }[st.phase];
     const paused = st.paused && st.phase !== "lobby" && st.phase !== "end"
       ? `<div class="banner dark pause-banner"><strong>Partie en pause</strong>${room.isHost ? `<button class="btn small" data-act="resume">Reprendre</button>` : `<span>L'hôte relance quand tout le monde est prêt.</span>`}</div>` : "";
     return offline + paused + (view ? view(st, mine) : "");
@@ -532,7 +543,8 @@
     const s = st.settings;
     const dis = host ? "" : "disabled";
     const inGame = where === "panel";
-    const maxU = Game.maxUndercovers(Math.max(st.players.length, Game.MIN_PLAYERS));
+    const maxU = Game.maxUndercovers(Math.max(st.players.length, Game.MIN_PLAYERS), s.mrWhite);
+    const minU = Game.minUndercovers(s);
     const levels = Game.levelsOf(s);
     const voteMode = s.voteMode || "secret";
     const times = CLUE_TIMES.map((t) => `<button class="chip" data-time="${t}" aria-pressed="${s.clueTime === t}" ${dis}>${t === 0 ? "Illimité" : t >= 60 && t % 60 === 0 ? t / 60 + " min" : t + " s"}</button>`).join("");
@@ -548,8 +560,12 @@
         <div class="setting">
           <div class="setting-head only">
             <div><strong>Undercovers</strong><div class="small">Ils ont un mot proche du tien.${inGame ? " Compte à la prochaine manche." : ""}</div></div>
-            ${host ? `<div class="stepper"><button data-under="-1" ${s.undercovers <= 1 ? "disabled" : ""} aria-label="Un de moins">−</button><span>${s.undercovers}</span><button data-under="1" ${s.undercovers >= maxU ? "disabled" : ""} aria-label="Un de plus">+</button></div>` : `<strong>${s.undercovers}</strong>`}
+            ${host ? `<div class="stepper"><button data-under="-1" ${s.undercovers <= minU ? "disabled" : ""} aria-label="Un de moins">−</button><span>${s.undercovers}</span><button data-under="1" ${s.undercovers >= maxU ? "disabled" : ""} aria-label="Un de plus">+</button></div>` : `<strong>${s.undercovers}</strong>`}
           </div>
+        </div>
+        <div class="setting">
+          <div class="setting-head"><div><strong>Mr White</strong><div class="small">${s.mrWhite ? "Un joueur n'a aucun mot. Après le vote, il tente de deviner celui des civils." : "Pas de Mr White."}${inGame ? " Compte à la prochaine manche." : ""}</div></div></div>
+          <div class="chips"><button class="chip" data-mrwhite="0" aria-pressed="${!s.mrWhite}" ${dis}>Sans</button><button class="chip" data-mrwhite="1" aria-pressed="${!!s.mrWhite}" ${dis}>Avec</button></div>
         </div>
         <div class="setting">
           <div class="setting-head"><div><strong>Temps pour donner son indice</strong><div class="small">${inGame ? "Compte dès le prochain tour." : "Par joueur, à chaque passage."}</div></div></div>
@@ -568,7 +584,7 @@
           <div class="chips">${modes}</div>
         </div>
         <div class="setting">
-          <div class="setting-head"><div><strong>Mot de la partie</strong><div class="small">${bestMode === "round" ? "Après chaque manche, on vote pour le meilleur indice de la manche." : bestMode === "off" ? "Pas de vote pour le meilleur indice." : "À la fin, on vote pour le meilleur indice de toute la partie."}</div></div></div>
+          <div class="setting-head"><div><strong>Mot de la partie</strong><div class="small">${bestMode === "round" ? "À la fin, on choisit le meilleur indice de chaque manche." : bestMode === "off" ? "Pas de vote pour le meilleur indice." : "À la fin, on vote pour le meilleur indice de toute la partie."}</div></div></div>
           <div class="chips">${bests}</div>
         </div>
         ${inGame ? "" : `<div class="setting">
@@ -616,6 +632,7 @@
     else if (d.votemode) changeSettings({ voteMode: d.votemode });
     else if (d.bestmode) changeSettings({ bestWord: d.bestmode });
     else if (d.private) changeSettings({ private: d.private === "1" });
+    else if (d.mrwhite) changeSettings({ mrWhite: d.mrwhite === "1" });
     else if (d.level) {
       const set = new Set(Game.levelsOf(st.settings));
       set.has(d.level) ? set.delete(d.level) : set.add(d.level);
@@ -640,8 +657,9 @@
   }
 
   const POINT_LABELS = {
-    civilFound: "Civil qui vote un undercover",
-    impostorHidden: "Undercover non désigné",
+    civilFound: "Civil qui vote un imposteur",
+    impostorHidden: "Imposteur non désigné",
+    mrWhiteGuess: "Mr White qui devine le mot",
     bestWordVote: "Par vote reçu au mot de la partie"
   };
 
@@ -668,8 +686,8 @@
   function topbar(st) {
     const playing = st.order.includes(me.id);
     const w = room.word && room.word.deal === st.deal ? room.word : null;
-    const label = w ? w.word : "…";
-    const chip = playing && st.phase !== "reveal"
+    const label = w ? (w.mrWhite ? "Mr White, pas de mot" : w.word) : "…";
+    const chip = playing && st.phase !== "reveal" && st.phase !== "guess"
       ? `<button class="word-chip ${ui.revealWord ? "" : "hidden-word"}" data-act="toggleword" aria-label="Afficher ou masquer mon mot"><span>${ui.revealWord ? esc(label) : "Mon mot"}</span></button>`
       : "";
     return `
@@ -711,7 +729,7 @@
         ${timed ? `<div class="timer" id="timer"><i></i></div>` : ""}
         ${myTurn ? `
           <form data-form="clue" class="stack mt">
-            <input id="clue-input" class="field" maxlength="${Game.CLUE_MAX}" autocomplete="off" placeholder="Ton indice, en un ou deux mots" enterkeyhint="send">
+            <input id="clue-input" class="field" maxlength="${Game.CLUE_MAX}" autocomplete="off" placeholder="${room.word && room.word.mrWhite ? "Bluffe : un indice qui colle aux autres" : "Ton indice, en un ou deux mots"}" enterkeyhint="send">
             <button class="btn primary block" type="submit">Envoyer mon indice</button>
           </form>` : ""}
         ${room.isHost && currentId !== me.id && !st.paused ? `<button class="link muted mt" data-act="skip">Passer son tour</button>` : ""}
@@ -780,7 +798,7 @@
     const rows = targets.map((id) => {
       const by = ids.filter((v) => votes[v] === id);
       const out = (designated || []).includes(id);
-      return `<li class="vb-row${out ? " out" : ""}${roles && roles[id] === "undercover" ? " imp" : ""}">
+      return `<li class="vb-row${out ? " out" : ""}${roles && roles[id] && roles[id] !== "civil" ? " imp" : ""}">
         ${face(id, "md", out)}
         <div class="grow">
           <div class="pname">${esc(nameFor(id))} ${roles && roles[id] ? `<span class="tag ${roles[id]}">${ROLE_LABEL[roles[id]]}</span>` : ""}</div>
@@ -792,6 +810,28 @@
     const abstain = ids.filter((id) => !votes || !votes[id]);
     return `<ul class="vote-board">${rows || `<li class="small">Personne n'a voté.</li>`}</ul>
       ${abstain.length ? `<p class="small mt">${abstain.length > 1 ? "N'ont" : "N'a"} pas voté : ${abstain.map((id) => esc(nameFor(id))).join(", ")}.</p>` : ""}`;
+  }
+
+  function guessView(st) {
+    const g = st.guess || {};
+    const p = st.players.find((x) => x.id === g.id);
+    const mine = g.id === me.id;
+    const body = mine
+      ? `<h2>À toi, Mr White</h2>
+         <p class="sub">Devine le mot des civils. Si tu le trouves, tu gagnes ${Game.pointsOf(st.settings).mrWhiteGuess} points de plus.</p>
+         <form data-form="guess" class="stack mt">
+           <input id="guess-input" class="field" maxlength="${Game.CLUE_MAX}" autocomplete="off" placeholder="Le mot des civils" enterkeyhint="send">
+           <button class="btn primary block" type="submit">Proposer ce mot</button>
+         </form>`
+      : `<h2>${esc(p ? p.name : "Mr White")} était Mr White</h2>
+         <p class="sub">Il n'avait pas de mot. Il tente de deviner celui des civils<span class="dots"></span></p>`;
+    return `${topbar(st)}
+      <div class="card guess-card">
+        <div class="speaker">${p ? avatar(p.avatar, "md") : ""}<div class="grow"><div class="small">Dernière chance</div><div class="who">Mr White devine</div></div><div class="secs" id="secs"></div></div>
+        <div class="timer" id="timer"><i></i></div>
+        <div class="mt">${body}</div>
+      </div>
+      <div class="card"><h3>Les indices de la manche</h3><ul class="clue-list">${st.order.map((id) => { const q = st.players.find((x) => x.id === id); return q ? `<li>${avatar(q.avatar, "sm")}<div class="grow"><div class="pname">${esc(q.name)}</div>${clueChips(st, id)}</div></li>` : ""; }).join("")}</ul></div>`;
   }
 
   function suspenseView(st) {
@@ -818,11 +858,14 @@
       return `<div class="grave">${avatar(p ? p.avatar : null, "lg", true)}<span class="small">${esc(nameOf(st, id))} · ${ROLE_LABEL[out.roles[id]]}</span></div>`;
     }).join("");
     const avatarOf = (id) => { const p = st.players.find((x) => x.id === id); return p ? p.avatar : null; };
-    const impostors = st.order.filter((id) => out.roles[id] === "undercover");
+    const impostors = st.order.filter((id) => out.roles[id] !== "civil");
+    const hasUndercover = impostors.some((id) => out.roles[id] === "undercover");
+    const guess = out.guess && out.guess.text != null
+      ? `<p class="guess-line ${out.guess.correct ? "ok" : ""}">Mr White (${esc(nameOf(st, out.guess.id))}) a proposé « ${esc(out.guess.text)} » : ${out.guess.correct ? "trouvé" : "raté"}.</p>` : "";
     const rows = st.order.map((id) => {
       const role = out.roles[id];
       const gain = out.gains[id] || 0;
-      return `<li class="${role === "undercover" ? "imp" : ""}">
+      return `<li class="${role !== "civil" ? "imp" : ""}">
         ${avatar(avatarOf(id), "sm", out.designated.includes(id))}
         <div class="grow">
           <div class="pname">${esc(nameOf(st, id))}</div>
@@ -834,7 +877,7 @@
     }).join("");
     const last = st.round >= st.settings.rounds;
     const bestMode = st.settings.bestWord || "game";
-    const nextLabel = bestMode === "round" ? "Voter pour le mot de la manche" : !last ? "Manche suivante" : bestMode === "game" ? "Voter pour le mot de la partie" : "Voir le classement final";
+    const nextLabel = !last ? "Manche suivante" : bestMode === "game" ? "Voter pour le mot de la partie" : bestMode === "round" ? "Voter pour les mots des manches" : "Voir le classement final";
     const action = room.isHost
       ? `<button class="btn primary block" data-act="next" ${st.paused ? "disabled" : ""}>${nextLabel}</button>
          ${last ? "" : `<div class="hint"><button class="link muted" data-act="finish">${ui.finishConfirm ? "Confirmer : terminer maintenant" : "Terminer la partie ici"}</button></div>`}`
@@ -847,9 +890,10 @@
         <p class="sub">${who}</p>
         <div class="words mt">
           <div class="w-civil"><span class="small">Mot des civils</span><strong>${esc(out.words.civil)}</strong></div>
-          <div class="w-imp"><span class="small">Mot des undercovers</span><strong>${esc(out.words.undercover)}</strong></div>
+          ${hasUndercover ? `<div class="w-imp"><span class="small">Mot des undercovers</span><strong>${esc(out.words.undercover)}</strong></div>` : ""}
         </div>
-        <p class="small mt">Undercover${impostors.length > 1 ? "s" : ""} : <strong class="imp-name">${impostors.map((id) => esc(nameOf(st, id))).join(", ")}</strong></p>
+        ${guess}
+        <p class="small mt">Imposteur${impostors.length > 1 ? "s" : ""} : <strong class="imp-name">${impostors.map((id) => `${esc(nameOf(st, id))} (${ROLE_LABEL[out.roles[id]]})`).join(", ")}</strong></p>
       </div>
       <div class="card"><h3>Qui a voté pour qui</h3>${voteBoard(st.order, out.votes, { nameFor: (id) => nameOf(st, id), avatarFor: avatarOf, roles: out.roles, designated: out.designated })}</div>
       <div class="card"><h3>Indices et points</h3><ul class="players">${rows}</ul></div>
@@ -888,42 +932,96 @@
     return list;
   }
 
+  // Choix du joueur, par manche (index) ou "all" pour la partie entière.
+  function myBestPicks(st) {
+    return room.myBest && room.myBest.game === st.startedAt ? room.myBest.picks : {};
+  }
+
+  function bestDone(st, id) {
+    return (st.best.voted[id] || 0) >= (st.best.need || 1);
+  }
+
   function bestView(st) {
     const cands = bestCandidates(st);
-    const myBest = room.myBest && room.myBest.game === st.startedAt ? room.myBest.key : null;
+    const roundScope = st.best.scope === "round";
+    const picks = myBestPicks(st);
     const rounds = (st.history || []).map((r, ri) => {
+      const slot = roundScope ? String(ri) : "all";
       const chips = cands.filter((c) => c.key.split(".")[0] === String(ri)).map((c) => {
         const own = c.id === me.id;
-        const imp = r.roles && r.roles[c.id] === "undercover";
+        const imp = r.roles && r.roles[c.id] && r.roles[c.id] !== "civil";
         const author = (r.names && r.names[c.id]) || nameOf(st, c.id);
-        return `<button class="chip best-chip${imp ? " imp" : ""}" data-best="${c.key}" aria-pressed="${myBest === c.key}" ${own || st.paused ? "disabled" : ""}><span>${esc(c.text)}</span><span class="by">${own ? "toi" : esc(author)}</span></button>`;
+        return `<button class="chip best-chip${imp ? " imp" : ""}" data-best="${c.key}" data-slot="${slot}" aria-pressed="${picks[slot] === c.key}" ${own || st.paused ? "disabled" : ""}><span>${esc(c.text)}</span><span class="by">${own ? "toi" : esc(author)}</span></button>`;
       }).join("");
-      return chips ? `<div class="setting">
-        <div class="row wrap" style="gap:6px"><strong>Manche ${r.round}</strong><span class="small">${esc(r.category || "")}</span></div>
+      return chips ? `<div class="setting${roundScope && picks[slot] ? " picked" : ""}">
+        <div class="row wrap" style="gap:6px"><strong>Manche ${r.round}</strong><span class="small">${esc(r.category || "")}</span>${roundScope && picks[slot] ? `<span class="tag ready">Choisi</span>` : ""}</div>
         <div class="words mini mt"><div class="w-civil"><span class="small">Civils</span><strong>${esc(r.words ? r.words.civil : "")}</strong></div><div class="w-imp"><span class="small">Undercovers</span><strong>${esc(r.words ? r.words.undercover : "")}</strong></div></div>
         <div class="chips mt">${chips}</div></div>` : "";
     }).join("");
-    const roundScope = st.best.scope === "round";
-    const voted = st.players.filter((p) => st.best.voted[p.id]).length;
+    const need = st.best.need || 1;
+    const mineCount = Object.keys(picks).length;
+    const voted = st.players.filter((p) => bestDone(st, p.id)).length;
     const missing = st.players.length - voted;
     const allVoted = missing === 0;
+    const pts = Game.pointsOf(st.settings).bestWordVote;
+    const sub = roundScope
+      ? `Choisis le meilleur indice de chaque manche, un par manche (${Math.min(mineCount, need)} / ${need}). Tu peux changer d'avis jusqu'à la clôture.`
+      : mineCount ? "Vote enregistré. Tu peux changer d'avis jusqu'à la clôture." : "Choisis le meilleur indice de la partie.";
     const dock = room.isHost
-      ? `<button class="btn ${allVoted ? "primary" : ui.voteConfirm ? "dark" : ""} block" data-act="closebest" ${st.paused ? "disabled" : ""}>${!allVoted && ui.voteConfirm ? `Confirmer : clore sans ${missing === 1 ? "1 vote" : missing + " votes"}` : roundScope && st.round < st.settings.rounds ? "Clore et passer à la manche suivante" : "Voir le classement final"}</button>
-         <div class="hint">${allVoted ? "Tout le monde a voté." : ui.voteConfirm ? `${missing === 1 ? "1 joueur n'a" : missing + " joueurs n'ont"} pas voté. Touche encore pour clore quand même.` : `${voted} / ${st.players.length} ont voté.`}</div>`
-      : `<div class="hint">${voted} / ${st.players.length} ont voté, l'hôte clôt ensuite le vote<span class="dots"></span></div>`;
+      ? `<button class="btn ${allVoted ? "primary" : ui.voteConfirm ? "dark" : ""} block" data-act="closebest" ${st.paused ? "disabled" : ""}>${!allVoted && ui.voteConfirm ? `Confirmer : clore sans ${missing === 1 ? "1 joueur" : missing + " joueurs"}` : "Voir le classement final"}</button>
+         <div class="hint">${allVoted ? "Tout le monde a voté." : ui.voteConfirm ? `${missing === 1 ? "1 joueur n'a" : missing + " joueurs n'ont"} pas fini de voter. Touche encore pour clore quand même.` : `${voted} / ${st.players.length} ont fini de voter.`}</div>`
+      : `<div class="hint">${voted} / ${st.players.length} ont fini de voter, l'hôte clôt ensuite le vote<span class="dots"></span></div>`;
     return `
-      <div class="topbar"><div><div class="round">${roundScope ? `Manche ${st.round} sur ${st.settings.rounds}` : "Fin de partie"}</div><div class="theme">${roundScope ? "Vote du mot de la manche" : `${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}`}</div></div>${hostMenuButton()}</div>
-      <h2>${roundScope ? "Le mot de la manche" : "Le mot de la partie"}</h2>
-      <p class="sub">${myBest ? "Vote enregistré. Tu peux changer d'avis jusqu'à la clôture." : `Choisis le meilleur indice${roundScope ? " de la manche" : " de la partie"}. Les indices en rouge sont ceux des undercovers. Pas les tiens : chaque vote reçu rapporte ${Game.pointsOf(st.settings).bestWordVote} point${Game.pointsOf(st.settings).bestWordVote > 1 ? "s" : ""} à son auteur.`}</p>
+      <div class="topbar"><div><div class="round">Fin de partie</div><div class="theme">${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</div></div>${hostMenuButton()}</div>
+      <h2>${roundScope ? "Les mots des manches" : "Le mot de la partie"}</h2>
+      <p class="sub">${sub} En rouge, les indices des imposteurs. Pas les tiens : chaque vote reçu rapporte ${pts} point${pts > 1 ? "s" : ""} à son auteur.</p>
       <div class="card">${rounds}</div>
       ${scoreboard(st, null)}
       <div class="dock"><div class="dock-inner">${dock}</div></div>`;
   }
 
+  // Les titres de fin de partie, calculés à partir des manches.
+  function awardsOf(rounds) {
+    const tally = (fn) => {
+      const n = {};
+      for (const r of rounds || []) fn(r, (id, k = 1) => { n[id] = (n[id] || 0) + k; });
+      return n;
+    };
+    const civil = (r, id) => r.roles && r.roles[id] === "civil";
+    const scapegoat = tally((r, add) => Object.values(r.votes || {}).forEach((t) => add(t)));
+    const detective = tally((r, add) => Object.entries(r.votes || {}).forEach(([v, t]) => { if (civil(r, v) && r.roles[t] && !civil(r, t)) add(v); }));
+    const paranoid = tally((r, add) => Object.entries(r.votes || {}).forEach(([v, t]) => { if (civil(r, v) && civil(r, t)) add(v); }));
+    const sneaky = tally((r, add) => Object.keys(r.roles || {}).forEach((id) => {
+      if (civil(r, id)) return;
+      if (!(r.designated || []).includes(id)) add(id);
+      if (r.guess && r.guess.id === id && r.guess.correct) add(id);
+    }));
+    const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+    return [
+      { title: "Meilleur détective", n: detective, say: (n) => `a voté ${plural(n, "fois", "fois")} pour un imposteur` },
+      { title: "Meilleur imposteur", n: sneaky, say: (n) => `a berné le groupe ${plural(n, "fois", "fois")}` },
+      { title: "Bouc émissaire", n: scapegoat, say: (n) => plural(n, "vote reçu", "votes reçus") },
+      { title: "Paranoïaque", n: paranoid, say: (n) => `${plural(n, "vote", "votes")} contre des innocents` }
+    ].map((a) => {
+      const top = Math.max(0, ...Object.values(a.n));
+      return { ...a, top, ids: top ? Object.keys(a.n).filter((id) => a.n[id] === top) : [] };
+    }).filter((a) => a.ids.length);
+  }
+
+  function awardsCard(rounds, nameFor, avatarFor) {
+    const list = awardsOf(rounds);
+    if (!list.length) return "";
+    const rows = list.map((a) => `<div class="award">
+      <div class="award-faces">${a.ids.slice(0, 3).map((id) => avatarFor(id) ? avatar(avatarFor(id), "sm") : "").join("")}</div>
+      <div class="grow"><span class="award-title">${a.title}</span><strong>${a.ids.map((id) => esc(nameFor(id))).join(" et ")}</strong><span class="small">${a.say(a.top)}</span></div>
+    </div>`).join("");
+    return `<div class="card"><h3>Les titres de la partie</h3><div class="awards">${rows}</div></div>`;
+  }
+
   function bestWordCard(winners, nameFor, avatarFor) {
     if (!winners || !winners.length) return "";
     const perRound = winners.some((w) => w.scope === "round");
-    const rows = winners.map((w) => `<div class="best-word">
+    const rows = winners.slice().sort((a, b) => a.round - b.round).map((w) => `<div class="best-word">
       ${avatarFor && avatarFor(w.id) ? avatar(avatarFor(w.id), "sm") : ""}
       <div class="grow"><strong>« ${esc(w.text)} »</strong><span class="small">Indice de <b>${esc(nameFor(w.id))}</b>, manche ${w.round} · ${w.votes} vote${w.votes > 1 ? "s" : ""}</span></div>
     </div>`).join("");
@@ -947,8 +1045,9 @@
     return `
       <div class="card winner"><h2>${title}</h2><p>${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</p></div>
       <div class="podium">${podium}</div>
+      ${awardsCard(st.history, (id) => historyName(st.history, id) || nameOf(st, id), (id) => historyAvatar(st.history, id))}
       ${bestWordCard(st.bestWords || (st.best && st.best.result && st.best.result.winners), (id) => nameOf(st, id), (id) => { const p = st.players.find((x) => x.id === id); return p && p.avatar; })}
-      ${scoreboard(st, st.best && st.best.result && st.best.scope !== "round" ? st.best.result.gains : null)}
+      ${scoreboard(st, st.best && st.best.result ? st.best.result.gains : null)}
       <button class="btn block" data-act="history">Revoir la partie : mots, rôles et votes</button>
       <button class="btn block mt" data-act="mainmenu">Menu principal</button>
       <p class="small center">${room.isHost ? "La salle reste ouverte : tu pourras la retrouver depuis l'accueil." : "Tu pourras revenir dans la salle depuis l'accueil."}</p>
@@ -965,7 +1064,7 @@
       if (secs) secs.textContent = "";
       return;
     }
-    const total = st.settings.clueTime * 1000;
+    const total = st.phase === "guess" ? Game.GUESS_TIME : st.settings.clueTime * 1000;
     const left = frozen ? st.turnLeft : Math.max(0, room.deadline - Date.now());
     if (bar) {
       bar.style.transform = `scaleX(${total ? left / total : 0})`;
@@ -984,7 +1083,9 @@
     if ($sheet.innerHTML && !$sheet.querySelector(".secret-card")) return;
     ui.seenDeal = st.deal;
     ui.revealWord = false;
-    const content = `<h3>Manche ${st.round} · ton mot secret</h3><div class="big"><span class="redacted" id="redacted">${esc(w.word)}</span></div><p class="sub">Touche le bandeau pour le lire. Personne ne sait s'il est civil ou undercover, toi non plus.</p>`;
+    const content = w.mrWhite
+      ? `<h3>Manche ${st.round} · ton rôle</h3><div class="big"><span class="redacted" id="redacted">Mr White</span></div><p class="sub">Touche le bandeau pour le lire. Tu n'as pas de mot : écoute les autres, bluffe, et après le vote tu tenteras de deviner le mot des civils.</p>`
+      : `<h3>Manche ${st.round} · ton mot secret</h3><div class="big"><span class="redacted" id="redacted">${esc(w.word)}</span></div><p class="sub">Touche le bandeau pour le lire. Personne ne sait s'il est civil ou undercover, toi non plus.</p>`;
     openSheet(`<div class="secret-card">${content}<button class="btn primary block mt" data-sheet="close">C'est noté</button></div>`);
     play("round");
     const red = document.getElementById("redacted");
@@ -993,6 +1094,18 @@
       red.classList.add("shown");
       play("word");
     });
+  }
+
+  function maybeRingTurn() {
+    const st = room && room.state;
+    if (!st || st.paused) return;
+    let key = "";
+    if (st.phase === "clues" && (st.replay ? st.replay.id : st.order[st.turn]) === me.id) key = [st.deal, st.sub, st.turn, st.replay ? "r" : ""].join(":");
+    else if (st.phase === "guess" && st.guess && st.guess.id === me.id) key = st.deal + ":guess";
+    if (key === ui.seenTurn) return;
+    ui.seenTurn = key;
+    // La carte du mot joue déjà son propre son en début de manche.
+    if (key && !$sheet.querySelector(".secret-card")) play("turn");
   }
 
   // ---------- Historique ----------
@@ -1006,7 +1119,9 @@
     const known = localArchive();
     const ids = new Set(known.map((g) => g.id));
     const fresh = games.filter((g) => g && g.id && !ids.has(g.id));
-    if (fresh.length) store.set(ARCHIVE_KEY, fresh.concat(known).sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0)).slice(0, 30));
+    if (!fresh.length) return;
+    store.set(ARCHIVE_KEY, fresh.concat(known).sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0)).slice(0, 30));
+    shareHistory();
   }
 
   function formatDate(ts) {
@@ -1018,9 +1133,14 @@
   function roundBlock(r, open) {
     const nameFor = (id) => (r.names && r.names[id]) || "?";
     const avatarFor = (id) => (r.avatars ? r.avatars[id] : null);
-    const ids = Object.keys(r.roles || {});
-    const rows = ids.map((id) => `
-      <li>
+    // Ordre de passage : celui des premiers indices de la manche.
+    const ids = [];
+    (r.clues || []).forEach((c) => { if (!ids.includes(c.id)) ids.push(c.id); });
+    Object.keys(r.roles || {}).forEach((id) => { if (!ids.includes(id)) ids.push(id); });
+    const rows = ids.map((id, i) => `
+      <li class="${r.roles && r.roles[id] && r.roles[id] !== "civil" ? "imp" : ""}">
+        <span class="order-num">${i + 1}</span>
+        ${avatarFor(id) ? avatar(avatarFor(id), "sm", (r.designated || []).includes(id)) : ""}
         <div class="grow">
           <div class="pname">${esc(nameFor(id))}</div>
           ${r.clues ? `<div class="clues">${r.clues.filter((c) => c.id === id).map((c) => c.text == null ? `<span class="clue none">pas d'indice</span>` : `<span class="clue">${esc(c.text)}</span>`).join("")}</div>` : ""}
@@ -1028,7 +1148,6 @@
         <span class="tag ${r.roles[id]}">${ROLE_LABEL[r.roles[id]] || ""}</span>
         <span class="gain ${r.gains && r.gains[id] ? "" : "zero"}">+${(r.gains && r.gains[id]) || 0}</span>
       </li>`).join("");
-    // Parties archivées avant le retrait de Mr White.
     const guess = r.guess && r.guess.text != null
       ? `<p class="small">Mr White (${esc(nameFor(r.guess.id))}) a tenté « ${esc(r.guess.text)} » : ${r.guess.correct ? "trouvé" : "raté"}.</p>` : "";
     return `<details class="round-block" ${open ? "open" : ""}>
@@ -1039,45 +1158,130 @@
         ${r.best && r.best.length ? `<p class="small">Mot de la manche : <strong>${r.best.map((w) => `« ${esc(w.text)} » (${esc(nameFor(w.id))})`).join(", ")}</strong></p>` : ""}
         <h3 class="mt">Qui a voté pour qui</h3>
         ${voteBoard(ids, r.votes || {}, { nameFor, avatarFor, roles: r.roles, designated: r.designated })}
-        <h3 class="mt">Indices et points</h3>
+        <h3 class="mt">Indices et points, dans l'ordre de passage</h3>
         <ul class="players">${rows}</ul>
       </div>
     </details>`;
+  }
+
+  function historyName(rounds, id) {
+    for (const r of (rounds || []).slice().reverse()) if (r.names && r.names[id]) return r.names[id];
+    return null;
+  }
+  function historyAvatar(rounds, id) {
+    for (const r of (rounds || []).slice().reverse()) if (r.avatars && r.avatars[id]) return r.avatars[id];
+    return null;
   }
 
   function gameBlock(g, title) {
     const names = g.names || {};
     const ranking = Object.entries(g.scores || {}).sort((a, b) => b[1] - a[1]);
     const podium = ranking.map(([id, pts], i) => `<span class="chip-static${i === 0 ? " first" : ""}">${esc(names[id] || "?")} · ${pts} pt${pts > 1 ? "s" : ""}</span>`).join("");
-    const best = (g.bestWords || []).filter((w) => w.scope !== "round").map((w) => `« ${esc(w.text)} » (${esc(names[w.id] || "?")}, ${w.votes} vote${w.votes > 1 ? "s" : ""})`).join(", ");
-    return `<div class="card">
+    const words = g.bestWords || [];
+    const best = words.map((w) => `« ${esc(w.text)} » (${esc(names[w.id] || "?")}${w.scope === "round" ? `, manche ${w.round}` : ""}, ${w.votes} vote${w.votes > 1 ? "s" : ""})`).join(", ");
+    const rounds = (g.rounds || []).slice().sort((a, b) => a.round - b.round);
+    const search = fold(Object.values(names).join(" "));
+    return `<div class="card game-card" data-names="${esc(search)}">
       <h3>${esc(title)}</h3>
       <div class="chips">${podium}</div>
-      ${best ? `<p class="small mt">Mot de la partie : <strong>${best}</strong></p>` : ""}
-      <div class="mt">${(g.rounds || []).map((r) => roundBlock(r, false)).join("")}</div>
+      ${best ? `<p class="small mt">${words.some((w) => w.scope === "round") ? "Mots des manches" : "Mot de la partie"} : <strong>${best}</strong></p>` : ""}
+      <details class="mt"><summary class="small">Titres et manches</summary>
+        ${awardsCard(rounds, (id) => names[id] || historyName(rounds, id) || "?", (id) => historyAvatar(rounds, id))}
+        <div class="mt">${rounds.map((r) => roundBlock(r, false)).join("")}</div>
+      </details>
     </div>`;
+  }
+
+  function uniqueGames(list) {
+    const games = [];
+    const seen = new Set();
+    for (const g of list) {
+      if (!g || !g.id || seen.has(g.id)) continue;
+      seen.add(g.id);
+      games.push(g);
+    }
+    return games.sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
+  }
+
+  // Chaque téléphone publie ses dernières parties sous son code : un pote peut les consulter.
+  const SHARED_GAMES = 10;
+  const HISTORY_TOPIC = "_historique";
+  let sharedStamp = "";
+  async function shareHistory() {
+    const games = localArchive().slice(0, SHARED_GAMES);
+    if (!games.length) return;
+    const stamp = games.map((g) => g.id).join(",") + "|" + me.name;
+    if (stamp === sharedStamp) return;
+    const payload = JSON.stringify({ code: me.histCode, name: me.name, avatar: me.avatar, games, at: Date.now() });
+    const t = Net.topic(HISTORY_TOPIC, me.histCode);
+    if (room && room.client && room.client.connected) {
+      room.client.publish(t, payload, { qos: 1, retain: true });
+      sharedStamp = stamp;
+      return;
+    }
+    try {
+      // Le premier broker est celui qui garde les messages retenus.
+      const { client } = await Net.connectAny(0);
+      client.publish(t, payload, { qos: 1, retain: true }, () => client.end());
+      sharedStamp = stamp;
+    } catch (e) { /* hors ligne : on réessaiera à la prochaine ouverture */ }
+  }
+
+  async function lookupHistory(code) {
+    ui.histOther = { code, loading: true };
+    openHistory();
+    const text = await Net.readRetained(Net.topic(HISTORY_TOPIC, code), 4000);
+    if (!ui.histOther || ui.histOther.code !== code) return;
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    ui.histOther = data && Array.isArray(data.games) ? { code, data } : { code, missing: true };
+    if ($sheet.querySelector("[data-history]")) openHistory();
   }
 
   function openHistory() {
     const st = room && room.state;
-    let html = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Historique</h2><button class="btn small" data-sheet="close">Fermer</button></div>`;
+    const scroll = $sheet.querySelector("[data-history]") ? $sheet.querySelector(".sheet").scrollTop : 0;
+    let html = `<div data-history="1"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Historique</h2><button class="btn small" data-sheet="close">Fermer</button></div>`;
+    const other = ui.histOther;
+    if (other) {
+      html += `<div class="row" style="justify-content:space-between;margin-bottom:10px"><strong>Parties du code ${esc(other.code)}</strong><button class="link" data-hist="mine">Revenir aux miennes</button></div>`;
+      if (other.loading) html += `<p class="sub">Recherche<span class="dots"></span></p>`;
+      else if (other.missing) html += `<p class="sub">Aucune partie trouvée pour ce code. Le joueur doit avoir ouvert son historique au moins une fois, connecté à internet.</p>`;
+      else {
+        const d = other.data;
+        html += `<div class="card profile-card">${d.avatar ? avatar(d.avatar, "md") : ""}<div class="grow"><div class="name">${esc(d.name || "Joueur")}</div><div class="small">${d.games.length} partie${d.games.length > 1 ? "s" : ""} partagée${d.games.length > 1 ? "s" : ""}</div></div></div>`;
+        html += uniqueGames(d.games).map((g) => gameBlock(g, `Partie du ${formatDate(g.endedAt)}`)).join("");
+      }
+      openSheet(html + "</div>");
+      $sheet.querySelector(".sheet").scrollTop = scroll;
+      return;
+    }
+    html += `<div class="card flat hist-code">
+      <div class="row wrap" style="justify-content:space-between;gap:8px"><div><span class="small">Ton code historique</span><div class="code-sm">${esc(me.histCode)}</div></div><span class="small grow" style="max-width:220px">Donne-le à tes potes : ils verront tes ${SHARED_GAMES} dernières parties.</span></div>
+      <form class="row mt" data-form="histcode">
+        <input id="hist-code" class="field grow" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code d'un pote" aria-label="Code historique d'un joueur">
+        <button class="btn dark" type="submit">Voir</button>
+      </form>
+    </div>`;
     const current = st && st.history && st.history.length && st.phase !== "end" && st.phase !== "lobby";
     if (current) {
       const names = {};
       st.players.forEach((p) => { names[p.id] = p.name; });
-      html += gameBlock({ scores: st.scores, names, rounds: st.history.slice().reverse() }, "Partie en cours");
+      html += gameBlock({ scores: st.scores, names, rounds: st.history }, "Partie en cours");
     }
-    const games = [];
-    const seen = new Set();
-    for (const g of [...((st && st.archive) || []), ...localArchive()]) {
-      if (!g || seen.has(g.id)) continue;
-      seen.add(g.id);
-      games.push(g);
-    }
-    games.sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
+    const games = uniqueGames([...((st && st.archive) || []), ...localArchive()]);
+    if (games.length) html += `<input id="hist-search" class="field mb" type="search" autocomplete="off" placeholder="Chercher un joueur" value="${esc(ui.histSearch)}" aria-label="Chercher un joueur">`;
     html += games.map((g) => gameBlock(g, `Partie du ${formatDate(g.endedAt)}`)).join("");
     if (!current && !games.length) html += `<p class="sub">Aucune partie terminée pour l'instant. Les parties s'enregistrent ici à la fin de chaque partie, avec les mots, les rôles et les votes de chaque manche.</p>`;
-    openSheet(html);
+    openSheet(html + "</div>");
+    filterHistory();
+    $sheet.querySelector(".sheet").scrollTop = scroll;
+    shareHistory();
+  }
+
+  function filterHistory() {
+    const q = fold(ui.histSearch.trim());
+    $sheet.querySelectorAll(".game-card").forEach((el) => { el.hidden = !!q && !el.dataset.names.includes(q); });
   }
 
   // ---------- Salles en cours ----------
@@ -1157,7 +1361,9 @@
         <div class="stack">
           <button class="btn block ${st.paused ? "primary" : "dark"}" data-host="pause">${st.paused ? "Reprendre la partie" : "Mettre en pause"}</button>
           ${speaker && speaker.id !== me.id ? `<button class="btn block" data-host="skip">Passer le tour de ${esc(speaker.name)}</button>` : ""}
+          ${inClues ? `<button class="btn block" data-host="reroll">Changer les mots de la manche</button>` : ""}
         </div>
+        ${inClues ? `<p class="small">Si personne ne connaît son mot : nouvelle paire, mêmes rôles, les indices repartent de zéro.</p>` : ""}
         ${redoBlock}
         <h3 class="mt">Réglages de la partie</h3>
         <p class="small">Les changements valent pour la suite de la partie.</p>
@@ -1187,6 +1393,7 @@
     if (what === "pause") send("pause", { paused: !st.paused });
     else if (what === "skip") send("skipTurn");
     else if (what === "redo") send("redo", { target: t.dataset.target });
+    else if (what === "reroll") { if (!confirm("Changer les mots de la manche ? Les indices déjà donnés sont effacés.")) return; send("reroll"); }
     else if (what === "finish") { if (!confirm("Terminer la partie maintenant ?")) return; send("finish"); }
     else if (what === "cancel") { if (!confirm("Annuler la partie ? Les points de cette partie seront perdus.")) return; send("cancel"); }
     closeSheet();
@@ -1246,17 +1453,82 @@
     if (after) after(); else render();
   }
 
+  function openInvite() {
+    const url = shareUrl();
+    const canShare = navigator.share && window.matchMedia("(pointer: coarse)").matches;
+    openSheet(`<div data-invite="1">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Inviter des potes</h2><button class="btn small" data-sheet="close">Fermer</button></div>
+      <p class="sub">Envoie-leur le lien, ou donne-leur le code à taper sur l'accueil.</p>
+      <div class="invite-code">${esc(room.code)}</div>
+      <input id="invite-link" class="field mt" readonly value="${esc(url)}" aria-label="Lien de la salle">
+      <div class="row mt">
+        <button class="btn primary grow" data-invite="copy">Copier le lien</button>
+        ${canShare ? `<button class="btn grow" data-invite="share">Partager</button>` : ""}
+      </div>
+    </div>`);
+  }
+
+  async function inviteAction(what) {
+    const url = shareUrl();
+    if (what === "share") {
+      try { await navigator.share({ title: "Impostueur", text: `Rejoins ma salle Impostueur, code ${room.code}`, url }); } catch (e) { /* partage annulé */ }
+      return;
+    }
+    let copied = false;
+    try { await navigator.clipboard.writeText(url); copied = true; } catch (e) {
+      const input = document.getElementById("invite-link");
+      input.select();
+      try { copied = document.execCommand("copy"); } catch (err) { copied = false; }
+    }
+    toast(copied ? "Lien copié, envoie-le à tes potes." : "Copie impossible : sélectionne le lien à la main.");
+  }
+
+  function openSound() {
+    openSheet(`<div data-sound="1">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Son</h2><button class="btn small" data-sheet="close">Fermer</button></div>
+      <label class="label" for="volume">Volume : <strong id="volume-label">${prefs.volume ? prefs.volume + " %" : "coupé"}</strong></label>
+      <input id="volume" class="range" type="range" min="0" max="100" step="10" value="${prefs.volume}">
+      <div class="row mt">
+        <button class="btn grow" data-volume="0">Couper</button>
+        <button class="btn grow" data-volume="test">Tester</button>
+      </div>
+      <p class="small mt">Un son annonce chaque nouvelle manche et ton tour de jouer.</p>
+    </div>`);
+  }
+
+  function setVolume(v) {
+    prefs.volume = Math.max(0, Math.min(100, Math.round(v / 10) * 10));
+    store.set(PREFS_KEY, prefs);
+    const label = document.getElementById("volume-label");
+    if (label) label.textContent = prefs.volume ? prefs.volume + " %" : "coupé";
+    const btn = $app.querySelector(".sound-btn");
+    if (btn) btn.textContent = prefs.volume ? `Son ${prefs.volume} %` : "Muet";
+  }
+
   function openSheet(html, isProfile, variant) {
     $sheet.innerHTML = `<div class="sheet-backdrop ${variant || ""}" data-sheet="backdrop"><div class="sheet" role="dialog" aria-modal="true" ${isProfile ? 'data-profile="1"' : ""}>${html}</div></div>`;
   }
   function closeSheet() {
     if ($sheet.querySelector("[data-rooms]")) closeRooms();
+    if ($sheet.querySelector("[data-history]")) ui.histOther = null;
     $sheet.innerHTML = "";
   }
 
   $sheet.addEventListener("input", (e) => {
     if (e.target.id === "name-input" && draft) draft.name = e.target.value;
+    if (e.target.id === "volume") setVolume(Number(e.target.value));
+    if (e.target.id === "hist-search") { ui.histSearch = e.target.value; filterHistory(); }
     onSearch(e);
+  });
+  $sheet.addEventListener("change", (e) => { if (e.target.id === "volume") play("turn"); });
+  $sheet.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (e.target.dataset.form !== "histcode") return;
+    const input = document.getElementById("hist-code");
+    const code = input.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 6) { toast("Le code historique fait 6 caractères."); input.focus(); return; }
+    if (code === me.histCode) { toast("C'est ton propre code."); return; }
+    lookupHistory(code);
   });
   // Sélectionner du texte en glissant jusqu'au fond produit un clic sur le fond : on ne ferme
   // que si l'appui a aussi commencé sur le fond.
@@ -1265,6 +1537,13 @@
   $sheet.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (btn && !btn.disabled && !btn.dataset.host && !btn.dataset.opt && !btn.dataset.sheet && settingClick(btn)) return;
+    if (btn && btn.dataset.invite) return inviteAction(btn.dataset.invite);
+    if (btn && btn.dataset.volume) {
+      if (btn.dataset.volume === "0") { setVolume(0); const r = document.getElementById("volume"); if (r) r.value = 0; }
+      else play("turn");
+      return;
+    }
+    if (btn && btn.dataset.hist) { ui.histOther = null; return openHistory(); }
     if (btn && btn.dataset.joinroom) {
       const code = btn.dataset.joinroom, broker = Number(btn.dataset.broker);
       closeSheet();
@@ -1287,15 +1566,6 @@
   // ---------- Actions ----------
   function changeSettings(patch) { send("settings", { settings: patch }); }
 
-  async function share() {
-    const url = shareUrl();
-    if (navigator.share) {
-      try { await navigator.share({ title: "Impostueur", text: `Rejoins ma salle Impostueur, code ${room.code}`, url }); return; } catch (e) { if (e.name === "AbortError") return; }
-    }
-    try { await navigator.clipboard.writeText(url); toast("Lien copié, envoie-le à tes potes."); }
-    catch (e) { prompt("Copie ce lien :", url); }
-  }
-
   $app.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t || t.disabled) return;
@@ -1312,7 +1582,8 @@
     if (act === "create") return createRoom();
     if (act === "home") { store.del(LAST_KEY); return goHome(); }
     if (act === "leave") return leaveRoom();
-    if (act === "share") return share();
+    if (act === "share") return openInvite();
+    if (act === "sound") return openSound();
     if (act === "ready") return send("ready", { ready: !st.players.find((p) => p.id === me.id).ready });
     if (act === "start") return send("start");
     if (act === "rejoin") { room.wasIn = false; send("join", { name: me.name, avatar: me.avatar }); return render(); }
@@ -1325,7 +1596,7 @@
       return send("closeVote");
     }
     if (act === "closebest") {
-      const everyone = st.players.every((p) => st.best.voted[p.id]);
+      const everyone = st.players.every((p) => bestDone(st, p.id));
       if (!everyone && !ui.voteConfirm) { ui.voteConfirm = true; return render(); }
       ui.voteConfirm = false;
       return send("finish");
@@ -1345,7 +1616,7 @@
       return;
     }
     if (t.dataset.best) {
-      room.myBest = { game: st.startedAt, key: t.dataset.best };
+      room.myBest = { game: st.startedAt, picks: { ...myBestPicks(st), [t.dataset.slot]: t.dataset.best } };
       send("bestVote", { key: t.dataset.best });
       return render();
     }
@@ -1358,9 +1629,9 @@
 
   $app.addEventListener("change", (e) => {
     const pref = e.target.dataset && e.target.dataset.pref;
-    if (!pref) return;
-    if (pref === "theme") { prefs.theme = e.target.checked ? "dark" : "light"; applyTheme(); }
-    if (pref === "sound") prefs.sound = e.target.checked;
+    if (pref !== "theme") return;
+    prefs.theme = e.target.checked ? "dark" : "light";
+    applyTheme();
     store.set(PREFS_KEY, prefs);
     render();
   });
@@ -1373,7 +1644,7 @@
       if (!/^[A-Z]{4}$/.test(code)) { toast("Le code fait 4 lettres."); return; }
       const hash = parseHash();
       joinRoom(code, hash && hash.code === code ? hash.broker : null);
-    } else if (form === "clue") {
+    } else if (form === "clue" || form === "guess") {
       const input = document.getElementById(form + "-input");
       const text = input.value.trim();
       if (!text) { input.focus(); return; }
